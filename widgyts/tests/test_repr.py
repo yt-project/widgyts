@@ -121,3 +121,39 @@ def test_png_orientation():
     assert img[5, :].mean() > img[-5, :].mean()  # top brighter than bottom
     assert img[:, -5].mean() > img[:, 5].mean()  # slight x gradient, right > left
     assert np.isfinite(img).all()
+
+
+def test_level_map_nested_and_subpixel():
+    from widgyts._repr import _level_map
+
+    lo, hi = np.zeros(2), np.ones(2)
+    gle = np.array([[0.0, 0.0], [0.25, 0.25], [0.5, 0.5], [0.9001, 0.9001]])
+    gre = np.array([[1.0, 1.0], [0.75, 0.75], [0.625, 0.625], [0.9002, 0.9002]])
+    levels = np.array([0, 1, 2, 3])
+    lmap = _level_map(gle, gre, levels, lo, hi, (8, 8))
+    assert lmap[0, 0] == 0
+    assert lmap[2, 2] == 1 and lmap[5, 5] == 1
+    assert lmap[4, 4] == 2  # finest level wins where nested
+    assert lmap[7, 7] == 3  # sub-pixel grid still marks its pixel
+    assert (lmap >= 0).all()
+
+
+def test_level_map_scales_to_many_grids():
+    """200k grids and 30 levels: fast, and output size independent of N."""
+    import time
+
+    from widgyts._repr import _level_map, _level_map_png, _level_rgba
+
+    rng = np.random.default_rng(0)
+    n = 200_000
+    levels = rng.integers(0, 30, n)
+    size = 0.5**levels
+    gle = rng.random((n, 2)) * (1 - size[:, None])
+    gre = gle + size[:, None]
+    t0 = time.perf_counter()
+    lmap = _level_map(gle, gre, levels, np.zeros(2), np.ones(2), (360, 360))
+    png = _level_map_png(lmap, _level_rgba(30))
+    elapsed = time.perf_counter() - t0
+    assert elapsed < 2.0, elapsed
+    # Random noise is the worst case for PNG; real hierarchies are far smaller.
+    assert len(png) < 150_000  # base64; bounded by pixels, not grid count

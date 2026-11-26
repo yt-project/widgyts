@@ -18,27 +18,27 @@ Design rules:
 
 from __future__ import annotations
 
+import base64
 import html
+import io
 import uuid
 
 import numpy as np
 
 _MAX_PARAMS = 200
-_MAX_GRIDS_DRAWN = 2000
+# Above this many grids, draw a rasterized "finest level" map instead of one
+# SVG rect per grid: output size and render cost stay constant no matter how
+# large the hierarchy is (FLASH/Enzo runs routinely have 10^4-10^6 grids).
+_VECTOR_GRID_LIMIT = 250
+# Show an inset zoomed on the finest level when it spans less than this
+# fraction of the domain width.
+_INSET_FRACTION = 0.12
+# Collapse the per-level table beyond this many levels.
+_MAX_LEVEL_ROWS_OPEN = 10
+_MAX_INSET_ZOOM = 40
 _MAX_MINMAX_SIZE = 10_000_000
 _SVG_SIZE = 180
 
-# Perceptually ordered, readable on light and dark backgrounds.
-_LEVEL_COLORS = [
-    "#4c72b0",
-    "#55a868",
-    "#c4a000",
-    "#dd8452",
-    "#c44e52",
-    "#8172b3",
-    "#937860",
-    "#da8bc3",
-]
 
 _CSS = """
 <style>
@@ -133,6 +133,14 @@ def _nice(ds, q):
         return q
 
 
+def _nice_like(ds, q, ref):
+    """Convert ``q`` to the unit ``_nice`` picks for ``ref``."""
+    try:
+        return q.to(_nice(ds, ref).units)
+    except Exception:
+        return q
+
+
 def _row(label, value_html) -> str:
     return f"<tr><th>{_e(label)}</th><td>{value_html}</td></tr>"
 
@@ -211,6 +219,16 @@ class _Canvas:
             f"x2='{self.x(b[0]):.1f}' y2='{self.y(b[1]):.1f}' {_attrs(attrs)}/>"
         )
 
+    def image(self, lo, hi, png_b64):
+        x0, x1 = sorted((self.x(lo[0]), self.x(hi[0])))
+        y0, y1 = sorted((self.y(lo[1]), self.y(hi[1])))
+        self.parts.append(
+            f"<image x='{x0:.1f}' y='{y0:.1f}' width='{x1 - x0:.1f}' "
+            f"height='{y1 - y0:.1f}' preserveAspectRatio='none' "
+            "style='image-rendering: pixelated' "
+            f"href='data:image/png;base64,{png_b64}'/>"
+        )
+
     def text(self, x, y, s, anchor="middle", rotate=None):
         rot = f" transform='rotate({rotate} {x:.1f} {y:.1f})'" if rotate else ""
         self.parts.append(
@@ -262,52 +280,292 @@ def _domain_canvas(ds, ix=0, iy=1):
     return cv, dle, dre
 
 
+def _level_rgba(nlev):
+    """RGBA colors for levels 0..nlev-1 on a continuous scale (any depth)."""
+    from matplotlib import colormaps
+
+    cmap = colormaps["viridis"]
+    return np.array([cmap(0.1 + 0.85 * lev / max(nlev - 1, 1)) for lev in range(nlev)])
+
+
+def _hex(rgba) -> str:
+    r, g, b = (int(round(255 * c)) for c in rgba[:3])
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def _level_map(gle, gre, levels, lo, hi, shape):
+    """Finest refinement level covering each pixel of an x–y window.
+
+    ``gle``/``gre`` are (N, 2) grid edges in code units and ``shape`` is the
+    (nx, ny) pixel size of the window ``lo``–``hi``.  Each level is painted with
+    a 2D difference array (four ``np.bincount`` scatters and two cumsums), so the
+    cost is O(N + levels × pixels) with no Python loop over grids.  Grids
+    smaller than a pixel still mark the pixel they fall in.  Returns an int
+    array indexed ``[ix, iy]``; -1 where no grid covers the pixel.
+    """
+    nx, ny = shape
+    width = np.where(hi - lo > 0, hi - lo, 1.0)
+    fx0 = (gle[:, 0] - lo[0]) / width[0] * nx
+    fx1 = (gre[:, 0] - lo[0]) / width[0] * nx
+    fy0 = (gle[:, 1] - lo[1]) / width[1] * ny
+    fy1 = (gre[:, 1] - lo[1]) / width[1] * ny
+    keep = (fx1 > 0) & (fx0 < nx) & (fy1 > 0) & (fy0 < ny)
+    i0 = np.clip(np.floor(fx0[keep]), 0, nx - 1).astype(np.intp)
+    j0 = np.clip(np.floor(fy0[keep]), 0, ny - 1).astype(np.intp)
+    i1 = np.maximum(np.clip(np.ceil(fx1[keep]), 1, nx).astype(np.intp), i0 + 1)
+    j1 = np.maximum(np.clip(np.ceil(fy1[keep]), 1, ny).astype(np.intp), j0 + 1)
+    lev = levels[keep]
+
+    lmap = np.full((nx, ny), -1, dtype=np.int32)
+    for level in np.unique(lev):  # ascending, so finer levels overwrite
+        m = lev == level
+        stride, size = ny + 1, (nx + 1) * (ny + 1)
+        a0, a1, b0, b1 = i0[m] * stride, i1[m] * stride, j0[m], j1[m]
+        diff = (
+            np.bincount(a0 + b0, minlength=size)
+            - np.bincount(a1 + b0, minlength=size)
+            - np.bincount(a0 + b1, minlength=size)
+            + np.bincount(a1 + b1, minlength=size)
+        ).reshape(nx + 1, ny + 1)
+        covered = diff.cumsum(axis=0).cumsum(axis=1)[:nx, :ny] > 0
+        lmap[covered] = level
+    return lmap
+
+
+def _level_map_png(lmap, colors) -> str:
+    """Base64 indexed-color PNG of a level map.
+
+    One byte per pixel with a palette keeps the worst case (a noisy map of
+    many levels) small; level 0 and uncovered pixels are transparent.
+    """
+    from PIL import Image  # a hard dependency of matplotlib
+
+    idx = np.clip(lmap, 0, 255).astype(np.uint8)
+    idx = idx.T[::-1]  # [ix, iy] -> image rows with y increasing upwards
+    palette = np.zeros((256, 3), dtype=np.uint8)
+    palette[: len(colors)] = np.round(np.asarray(colors)[:, :3] * 255)
+    img = Image.fromarray(np.ascontiguousarray(idx), mode="P")
+    img.putpalette(palette.ravel().tolist())
+    img.info["transparency"] = 0
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True, transparency=0)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _draw_hierarchy(cv, gle, gre, levels, lo, hi, colors):
+    """Draw grids into ``cv``: outlines when few, a level map when many."""
+    in_view = (
+        (gre[:, 0] > lo[0])
+        & (gle[:, 0] < hi[0])
+        & (gre[:, 1] > lo[1])
+        & (gle[:, 1] < hi[1])
+    )
+    if in_view.sum() <= _VECTOR_GRID_LIMIT:
+        for i in np.flatnonzero(in_view)[np.argsort(levels[in_view], kind="stable")]:
+            lev = int(levels[i])
+            if lev == 0:
+                cv.rect(
+                    gle[i],
+                    gre[i],
+                    fill="none",
+                    stroke="currentColor",
+                    stroke_opacity="0.25",
+                    stroke_width="0.5",
+                )
+            else:
+                c = _hex(colors[lev])
+                cv.rect(
+                    gle[i],
+                    gre[i],
+                    fill=c,
+                    fill_opacity="0.15",
+                    stroke=c,
+                    stroke_width="0.7",
+                )
+        return "outlines"
+    # 2 map pixels per SVG pixel keeps edges crisp on high-DPI screens.
+    shape = (int(round(cv.w * 2)), int(round(cv.h * 2)))
+    lmap = _level_map(gle, gre, levels, lo, hi, shape)
+    cv.image(lo, hi, _level_map_png(lmap, colors))
+    return "map"
+
+
+def _legend(colors, max_level) -> str:
+    if max_level < 1:
+        return ""
+    stops = ", ".join(_hex(colors[lev]) for lev in range(1, max_level + 1))
+    if max_level == 1:
+        stops = f"{stops}, {stops}"
+    return (
+        "<div style='display:flex; align-items:center; gap:4px; "
+        "justify-content:center; font-size:0.85em' class='yt-muted'>"
+        "<span>level 1</span>"
+        f"<span style='display:inline-block; width:90px; height:8px; "
+        f"border-radius:2px; background:linear-gradient(to right, {stops})'></span>"
+        f"<span>{max_level}</span></div>"
+    )
+
+
 def _dataset_svg(ds) -> str:
-    if ds.geometry != "cartesian" and str(ds.geometry) != "Geometry.CARTESIAN":
+    if str(ds.geometry) not in ("cartesian", "Geometry.CARTESIAN"):
         return ""
     if ds.dimensionality < 2:
         return ""
     cv, dle, dre = _domain_canvas(ds)
-    cv.rect(dle[:2], dre[:2], fill="none", stroke="currentColor", stroke_width=1.5)
+    lo, hi = dle[:2], dre[:2]
 
-    caption = f"{_e(' × '.join(str(int(d)) for d in ds.domain_dimensions))} root cells"
     index = ds.index if _index_loaded(ds) else None
-    if index is not None and getattr(index, "grid_left_edge", None) is not None:
-        levels = np.asarray(index.grid_levels).ravel()
-        gle = _code(index.grid_left_edge)
-        gre = _code(index.grid_right_edge)
-        order = np.argsort(levels, kind="stable")[:_MAX_GRIDS_DRAWN]
-        for i in order:
-            lev = int(levels[i])
-            color = _LEVEL_COLORS[lev % len(_LEVEL_COLORS)]
-            cv.rect(
-                gle[i, :2],
-                gre[i, :2],
-                fill=color,
-                fill_opacity="0.10",
-                stroke=color,
-                stroke_width="0.6",
-            )
-        drawn = len(order)
-        caption = (
-            f"x–y projection of {drawn:,}"
-            + (f" of {len(levels):,}" if drawn < len(levels) else "")
-            + f" grids, levels 0–{int(levels.max())}"
-        )
-    else:
+    if index is None or getattr(index, "grid_left_edge", None) is None:
+        cv.rect(lo, hi, fill="none", stroke="currentColor", stroke_width=1.5)
+        caption = " × ".join(str(int(d)) for d in ds.domain_dimensions) + " root cells"
         # Root grid lines, like dask's chunk diagram, when they are legible.
         nx, ny = (int(d) for d in ds.domain_dimensions[:2])
         for n, k in ((nx, 0), (ny, 1)):
             if 1 < n <= 64:
                 for t in np.linspace(dle[k], dre[k], n + 1)[1:-1]:
-                    a, b = dle[:2].copy(), dre[:2].copy()
+                    a, b = lo.copy(), hi.copy()
                     a[k] = b[k] = t
                     cv.line(a, b, stroke="currentColor", stroke_opacity="0.15")
         if all(int(d) == 1 for d in ds.domain_dimensions):
             caption = "domain (particle or unstructured data)"
         if index is None:
             caption += " · index not loaded"
-    return cv.render(caption)
+        return cv.render(_e(caption))
+
+    levels = np.asarray(index.grid_levels).ravel().astype(np.int64)
+    gle = _code(index.grid_left_edge)[:, :2]
+    gre = _code(index.grid_right_edge)[:, :2]
+    max_level = int(levels.max())
+    colors = _level_rgba(max_level + 1)
+
+    mode = _draw_hierarchy(cv, gle, gre, levels, lo, hi, colors)
+    cv.rect(lo, hi, fill="none", stroke="currentColor", stroke_width=1.5)
+    what = "grid outlines" if mode == "outlines" else "finest level along z"
+    caption = f"{_e(what)} · {len(levels):,} grids, levels 0–{max_level}"
+
+    figures = [cv.render(caption)]
+    inset = _finest_inset(gle, gre, levels, lo, hi, colors, cv, ds)
+    if inset:
+        figures.append(inset)
+    return (
+        "<div class='yt-diagram'><div style='display:flex; gap:6px; "
+        "align-items:flex-start'>"
+        + "".join(figures)
+        + "</div>"
+        + _legend(colors, max_level)
+        + "</div>"
+    )
+
+
+def _finest_inset(gle, gre, levels, lo, hi, colors, main_cv, ds):
+    """One zoomed view toward the finest level, if it is too small to see.
+
+    The zoom is capped at ``_MAX_INSET_ZOOM``: deep zoom-in runs can span
+    tens of levels (factors of 10^12), which no single picture can show; the
+    per-level extent column in the index table carries that information.
+    """
+    if levels.max() == 0:
+        return ""
+    finest = levels == levels.max()
+    flo, fhi = gle[finest].min(axis=0), gre[finest].max(axis=0)
+    extent = (fhi - flo).max()
+    domain = (hi - lo).max()
+    if extent >= _INSET_FRACTION * domain:
+        return ""
+    if domain / max(extent, 1e-300) > 3 * _MAX_INSET_ZOOM:
+        return _nesting_svg(gle, gre, levels, colors, ds)
+    zoom = min(_MAX_INSET_ZOOM, domain / (3 * max(extent, 1e-300)))
+    center = (flo + fhi) / 2
+    half = domain / (2 * zoom)
+    wlo, whi = center - half, center + half
+    # Mark the inset on the main view; keep the marker visible even when the
+    # window is far smaller than a pixel.
+    cx, cy = main_cv.x(center[0]), main_cv.y(center[1])
+    r = max(4.0, (main_cv.x(whi[0]) - main_cv.x(wlo[0])) / 2)
+    main_cv.parts.append(
+        f"<rect x='{cx - r:.1f}' y='{cy - r:.1f}' width='{2 * r:.1f}' "
+        f"height='{2 * r:.1f}' fill='none' stroke='currentColor' "
+        "stroke-width='1' stroke-dasharray='3,2'/>"
+    )
+    cv = _Canvas(wlo, whi, size=_SVG_SIZE * 0.75, pad=10)
+    _draw_hierarchy(cv, gle, gre, levels, wlo, whi, colors)
+    cv.rect(
+        wlo,
+        whi,
+        fill="none",
+        stroke="currentColor",
+        stroke_width="1",
+        stroke_dasharray="3,2",
+    )
+    shown = levels[
+        (gre[:, 0] > wlo[0])
+        & (gle[:, 0] < whi[0])
+        & (gre[:, 1] > wlo[1])
+        & (gle[:, 1] < whi[1])
+    ]
+    width = _nice(ds, ds.arr(2 * half, "code_length"))
+    return cv.render(
+        f"zoom ×{zoom:,.0f} toward level {int(levels.max())}: "
+        f"levels {int(shown.min())}–{int(shown.max())}, "
+        f"{_fmt_num(width.d)} {_e(width.units)} across"
+    )
+
+
+def _nesting_svg(gle, gre, levels, colors, ds) -> str:
+    """Schematic of a deep zoom: one square per level, side ∝ log(extent).
+
+    Used when the finest level is too many orders of magnitude below the
+    domain for any linear inset to show it.
+    """
+    nlev = int(levels.max()) + 1
+    ext = np.full(nlev, np.nan)
+    for lev in range(nlev):
+        m = levels == lev
+        if m.any():
+            ext[lev] = (gre[m].max(axis=0) - gle[m].min(axis=0)).max()
+    good = np.isfinite(ext) & (ext > 0)
+    lmax, lmin = np.log10(ext[good].max()), np.log10(ext[good].min())
+    big, small, pad = _SVG_SIZE * 0.75, 4.0, 10.0
+    span = max(lmax - lmin, 1e-12)
+    c = pad + big / 2
+    parts = []
+    for lev in np.flatnonzero(good):
+        side = small + (big - small) * (np.log10(ext[lev]) - lmin) / span
+        col = _hex(colors[lev])
+        parts.append(
+            f"<rect x='{c - side / 2:.1f}' y='{c - side / 2:.1f}' "
+            f"width='{side:.1f}' height='{side:.1f}' fill='{col}' "
+            f"fill-opacity='0.12' stroke='{col}' stroke-width='0.8'/>"
+        )
+    # Label a few levels along the right edge with their physical extent.
+    labels = []
+    for lev in sorted({0, nlev // 3, 2 * nlev // 3, nlev - 1}):
+        if not good[lev]:
+            continue
+        side = small + (big - small) * (np.log10(ext[lev]) - lmin) / span
+        q = _nice(ds, ds.arr([ext[lev]], "code_length"))
+        y = c - side / 2
+        labels.append(
+            f"<line x1='{c + side / 2:.1f}' y1='{y:.1f}' x2='{pad + big + 6:.1f}' "
+            f"y2='{y:.1f}' stroke='currentColor' stroke-opacity='0.35' "
+            "stroke-width='0.5'/>"
+            f"<text x='{pad + big + 8:.1f}' y='{y + 3:.1f}' text-anchor='start'>"
+            f"L{lev}: {_e(_fmt_num(q.d[0]))} {_e(q.units)}</text>"
+        )
+    W, H = pad + big + 125, 2 * pad + big
+    svg = (
+        f"<svg width='{W:.0f}' height='{H:.0f}' viewBox='0 0 {W:.0f} {H:.0f}' "
+        "xmlns='http://www.w3.org/2000/svg' style='color: inherit'>"
+        + "".join(parts)
+        + "".join(labels)
+        + "</svg>"
+    )
+    decades = lmax - lmin
+    return (
+        f"<figure class='yt-diagram' style='margin:0'>{svg}<figcaption>"
+        f"level nesting, log scale (schematic): {decades:.1f} decades in "
+        f"{nlev} levels</figcaption></figure>"
+    )
 
 
 def _container_svg(obj) -> str:
@@ -416,8 +674,9 @@ def dataset_html(ds) -> str:
         _row("geometry", f"{_e(ds.geometry)}, {ds.dimensionality}D"),
         _row(
             "domain",
-            f"{_fmt_quantity(ds.domain_left_edge)} → "
-            f"{_fmt_quantity(ds.domain_right_edge)}",
+            _fmt_quantity(_nice_like(ds, ds.domain_left_edge, ds.domain_width))
+            + " → "
+            + _fmt_quantity(_nice_like(ds, ds.domain_right_edge, ds.domain_width)),
         ),
         _row("width", _fmt_quantity(_nice(ds, ds.domain_width))),
         _row(
@@ -485,15 +744,31 @@ def _index_section(ds) -> str:
         stats = getattr(index, "level_stats", None)
         if stats is not None:
             nlev = index.max_level + 1
+            cells = np.asarray(stats["numcells"][:nlev], dtype="f8")
+            extents = _level_extents(ds, index, nlev)
+            rows.append(_row("cells", f"{int(cells.sum()):,}"))
+            colors = _level_rgba(nlev)
+            peak = cells.max() or 1.0
             trs = "".join(
                 f"<tr><td class='yt-num'>{lev}</td>"
                 f"<td class='yt-num'>{int(stats['numgrids'][lev]):,}</td>"
-                f"<td class='yt-num'>{int(stats['numcells'][lev]):,}</td></tr>"
+                f"<td class='yt-num'>{int(cells[lev]):,}</td>"
+                f"<td class='yt-num'>{extents[lev]}</td>"
+                f"<td><span style='display:inline-block; height:8px; "
+                f"width:{max(1, round(80 * cells[lev] / peak))}px; "
+                f"background:{_hex(colors[lev])}'></span></td></tr>"
                 for lev in range(nlev)
             )
+            table = (
+                "<table><tr><th>level</th><th>grids</th><th>cells</th>"
+                "<th title='width of the bounding box of all grids on the level'>"
+                "extent</th><th></th>"
+                f"</tr>{trs}</table>"
+            )
             body = (
-                "<table><tr><th>level</th><th>grids</th><th>cells</th></tr>"
-                f"{trs}</table>"
+                table
+                if nlev <= _MAX_LEVEL_ROWS_OPEN
+                else _section("Levels", table, count=nlev)
             )
     total = getattr(index, "total_particles", None)
     if total is not None:
@@ -515,6 +790,22 @@ def _index_section(ds) -> str:
             )
         )
     return _section("Index", _table(rows) + body, open_=True)
+
+
+def _level_extents(ds, index, nlev):
+    """Formatted bounding-box width of each level (shows deep zoom nesting)."""
+    levels = np.asarray(index.grid_levels).ravel()
+    gle, gre = _code(index.grid_left_edge), _code(index.grid_right_edge)
+    out = []
+    for lev in range(nlev):
+        m = levels == lev
+        if not m.any():
+            out.append("")
+            continue
+        w = float((gre[m].max(axis=0) - gle[m].min(axis=0)).max())
+        q = _nice(ds, ds.arr([w], "code_length"))
+        out.append(f"{_fmt_num(q.d[0])} {_e(q.units)}")
+    return out
 
 
 def _fields_section(ds) -> str:
