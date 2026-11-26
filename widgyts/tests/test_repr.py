@@ -157,3 +157,28 @@ def test_level_map_scales_to_many_grids():
     assert elapsed < 2.0, elapsed
     # Random noise is the worst case for PNG; real hierarchies are far smaller.
     assert len(png) < 150_000  # base64; bounded by pixels, not grid count
+
+
+def test_hierarchy_parts_are_cached_per_index(ds):
+    import gc
+    import weakref
+
+    from widgyts import _repr
+
+    assert getattr(ds, "_instantiated_index", None) is None
+    dataset_html(ds)  # before the index exists nothing is cached
+    index = ds.index
+    assert index not in _repr._HIERARCHY_CACHE
+    first = dataset_html(ds)
+    entry = _repr._HIERARCHY_CACHE[index]
+    assert set(entry) == {"svg", "extents"}
+    entry["svg"] = "<!-- cached -->"
+    assert "<!-- cached -->" in dataset_html(ds)  # served from the cache
+    assert first != dataset_html(ds)
+
+    # The cache must not keep the index (or dataset) alive.
+    ref = weakref.ref(index)
+    del index, entry
+    ds._instantiated_index = None
+    gc.collect()
+    assert ref() is None

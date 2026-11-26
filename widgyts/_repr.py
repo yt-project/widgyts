@@ -22,6 +22,7 @@ import base64
 import html
 import io
 import uuid
+import weakref
 
 import numpy as np
 
@@ -164,6 +165,24 @@ def _wrap(header, main, diagram="") -> str:
         f"<div class='yt-body'><div class='yt-main'>{main}</div>{diagram}</div>"
         "</div>"
     )
+
+
+# Per-index cache for the parts of the repr derived from the grid hierarchy
+# (the diagram and the per-level extents), which dominate the cost for large
+# hierarchies and cannot change once the index is built.  Keyed weakly on the
+# index object, so entries vanish with their dataset; values are plain
+# strings, so the cache never keeps an index or dataset alive.
+_HIERARCHY_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _cached(index, key, compute):
+    try:
+        entry = _HIERARCHY_CACHE.setdefault(index, {})
+    except TypeError:  # not weak-referenceable; just compute
+        return compute()
+    if key not in entry:
+        entry[key] = compute()
+    return entry[key]
 
 
 def _index_loaded(ds) -> bool:
@@ -407,6 +426,12 @@ def _legend(colors, max_level) -> str:
 
 
 def _dataset_svg(ds) -> str:
+    if _index_loaded(ds):
+        return _cached(ds.index, "svg", lambda: _dataset_svg_uncached(ds))
+    return _dataset_svg_uncached(ds)
+
+
+def _dataset_svg_uncached(ds) -> str:
     if str(ds.geometry) not in ("cartesian", "Geometry.CARTESIAN"):
         return ""
     if ds.dimensionality < 2:
@@ -745,7 +770,7 @@ def _index_section(ds) -> str:
         if stats is not None:
             nlev = index.max_level + 1
             cells = np.asarray(stats["numcells"][:nlev], dtype="f8")
-            extents = _level_extents(ds, index, nlev)
+            extents = _cached(index, "extents", lambda: _level_extents(ds, index, nlev))
             rows.append(_row("cells", f"{int(cells.sum()):,}"))
             colors = _level_rgba(nlev)
             peak = cells.max() or 1.0
