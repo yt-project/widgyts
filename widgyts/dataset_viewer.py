@@ -6,10 +6,9 @@ import matplotlib.colors as mcolors
 import numpy as np
 import pythreejs
 import traitlets
+import yt.utilities.lib.mesh_triangulation as mt
 from IPython.display import JSON, display
 from ipywidgets import widget_serialization
-
-import yt.utilities.lib.mesh_triangulation as mt
 from yt.data_objects.api import Dataset
 from yt.units import display_ytarray
 

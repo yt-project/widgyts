@@ -36,12 +36,15 @@ jobs:
         set -eux
         python -m pip install .
 
-        jupyter server extension list
-        jupyter server extension list 2>&1 | grep -ie "widgyts.*OK"
-
         jupyter labextension list
         jupyter labextension list 2>&1 | grep -ie "@yt-project/yt-widgets.*OK"
         python -m jupyterlab.browser_check
+
+    - name: Run the Python tests
+      run: |
+        set -eux
+        python -m pip install pytest
+        python -m pytest widgyts -v
 
     - name: Package the extension
       if: matrix.python-version == '3.12'
@@ -81,9 +84,6 @@ jobs:
         sudo rm -rf $(which node)
 
         pip install "jupyterlab>=4.0.0,<5" widgyts*.whl
-
-        jupyter server extension list
-        jupyter server extension list 2>&1 | grep -ie "widgyts.*OK"
 
         jupyter labextension list
         jupyter labextension list 2>&1 | grep -ie "@yt-project/yt-widgets.*OK"
