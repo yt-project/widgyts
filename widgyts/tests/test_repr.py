@@ -1,0 +1,123 @@
+"""Tests for the rich HTML reprs and the IPython extension."""
+
+import base64
+import io
+
+import numpy as np
+import pytest
+from yt.testing import fake_amr_ds, fake_particle_ds, fake_random_ds
+
+from widgyts import container_html, dataset_html
+from widgyts._ipython import disable_rich_repr, enable_rich_repr
+from widgyts.image_canvas import WidgytsViewer, display_yt
+
+
+@pytest.fixture
+def ds():
+    return fake_amr_ds(fields=["density"], units=["g/cm**3"])
+
+
+def test_dataset_repr_does_not_build_index(ds):
+    out = dataset_html(ds)
+    assert getattr(ds, "_instantiated_index", None) is None
+    assert "Index not loaded" in out
+    assert "<svg" in out
+    assert "Parameters" not in out or "<details" in out
+
+
+def test_dataset_repr_with_index(ds):
+    _ = ds.index
+    out = dataset_html(ds)
+    assert "On-disk fields" in out
+    assert "density" in out
+    assert f"{ds.index.num_grids:,} grids" in out
+    assert "levels 0–" in out
+
+
+def test_particle_dataset_repr():
+    pds = fake_particle_ds()
+    _ = pds.index
+    out = dataset_html(pds)
+    assert "particle types" in out
+    assert "4,096" in out
+
+
+@pytest.mark.parametrize(
+    "make, kind",
+    [
+        (lambda ds: ds.r[0.1:0.4, 0.2:0.9, :], "region"),
+        (lambda ds: ds.sphere("c", 0.2), "sphere"),
+        (lambda ds: ds.r[:, :, 0.5], "slice"),
+        (lambda ds: ds.ray([0.1, 0.1, 0.1], [0.9, 0.8, 0.7]), "ray"),
+        (lambda ds: ds.ortho_ray(0, (0.3, 0.6)), "ortho_ray"),
+        (lambda ds: ds.point([0.5, 0.5, 0.5]), "point"),
+    ],
+)
+def test_container_repr_has_diagram(ds, make, kind):
+    obj = make(ds)
+    out = container_html(obj)
+    assert obj._type_name == kind
+    assert "<svg" in out, kind
+    assert "No fields loaded yet" in out
+    assert not obj.field_data  # repr must not read data
+
+
+def test_container_repr_lists_loaded_fields(ds):
+    sp = ds.sphere("c", 0.2)
+    sp["gas", "density"]
+    out = container_html(sp)
+    assert "Loaded fields" in out
+    assert "gas, density" in out
+    assert "g/cm**3" in out
+
+
+def test_ipython_formatter_roundtrip(ds):
+    IPython = pytest.importorskip("IPython")
+    from IPython.core.interactiveshell import InteractiveShell
+
+    ip = InteractiveShell.instance()
+    try:
+        enable_rich_repr(ip)
+        fmt, _ = ip.display_formatter.format(ds)
+        assert "yt-repr" in fmt["text/html"]
+        fmt, _ = ip.display_formatter.format(ds.sphere("c", 0.1))
+        assert "YTSphere" in fmt["text/html"]
+        disable_rich_repr(ip)
+        fmt, _ = ip.display_formatter.format(ds)
+        assert "text/html" not in fmt
+    finally:
+        disable_rich_repr(ip)
+        InteractiveShell.clear_instance()
+    assert IPython
+
+
+def test_viewer_mimebundle_has_png_fallback():
+    ds = fake_random_ds(16, fields=["density"], units=["g/cm**3"])
+    viewer = display_yt(ds.r[:, :, 0.5], ("gas", "density"))
+    assert isinstance(viewer, WidgytsViewer)
+    bundle = viewer._repr_mimebundle_()
+    assert "application/vnd.jupyter.widget-view+json" in bundle
+    png = base64.b64decode(bundle["image/png"])
+    assert png.startswith(b"\x89PNG")
+    viewer.include_png = False
+    assert "image/png" not in viewer._repr_mimebundle_()
+
+
+def test_png_orientation():
+    """A field that increases with y must be brighter at the top of the PNG."""
+    from matplotlib import image
+
+    ds = fake_random_ds(16, fields=["density"], units=["g/cm**3"])
+    slc = ds.r[:, :, 0.5]
+    viewer = display_yt(slc, ("gas", "density"))
+    canvas = viewer.canvas
+    vmm = canvas.variable_mesh_model
+    vmm.field_values[0].array = (vmm._py + 0.01 * vmm._px).tobytes()
+    canvas.min_val, canvas.max_val, canvas.is_log = 0.0, 1.0, False
+    canvas.colormap_name = "gray"
+    canvas.frb_model.view_center = (0.5, 0.5)
+    canvas.frb_model.view_width = (1.0, 1.0)
+    img = image.imread(io.BytesIO(canvas.to_png()))[..., 0]
+    assert img[5, :].mean() > img[-5, :].mean()  # top brighter than bottom
+    assert img[:, -5].mean() > img[:, 5].mean()  # slight x gradient, right > left
+    assert np.isfinite(img).all()
