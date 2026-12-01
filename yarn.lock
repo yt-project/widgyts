@@ -36,10 +36,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@data-exp-lab/yt-tools@npm:^0.4.1":
-  version: 0.4.1
-  resolution: "@data-exp-lab/yt-tools@npm:0.4.1"
-  checksum: 9c905e9797ed6abbb2c6e93f87f0ac167e3174df5a160131b4bf92e67e02f73eb597b89b8eff63995fb3e71f7f6bbfc6a794e2a5d3337df3098d802d48ca49db
+"@data-exp-lab/yt-tools@npm:^0.5.0":
+  version: 0.5.0
+  resolution: "@data-exp-lab/yt-tools@npm:0.5.0"
+  checksum: 9449db5513dff766426c2950b7b3835a3ec14f1dd77a2ad3d8b19a117e5face418ea4b648869ebcc9e42dd820bee2aa76ad41bee3167c6a38e99284fda155e47
   languageName: node
   linkType: hard
 
@@ -1323,7 +1323,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@yt-project/yt-widgets@workspace:."
   dependencies:
-    "@data-exp-lab/yt-tools": ^0.4.1
+    "@data-exp-lab/yt-tools": ^0.5.0
     "@eslint/js": ^10.0.1
     "@jupyter-widgets/base": ^6.0.0
     "@jupyterlab/application": ^4.0.0
