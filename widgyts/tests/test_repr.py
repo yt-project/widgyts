@@ -2,6 +2,7 @@
 
 import base64
 import io
+import re
 import subprocess
 import sys
 
@@ -67,6 +68,98 @@ def test_container_repr_has_diagram(ds, make, kind):
     assert "<svg" in out, kind
     assert "No fields loaded yet" in out
     assert not obj.field_data  # repr must not read data
+
+
+def _caption(out):
+    return re.search(r"<figcaption>(.*?)</figcaption>", out).group(1)
+
+
+@pytest.mark.parametrize(
+    "make, plane",
+    [
+        (lambda ds: ds.r[0.1:0.4, 0.2:0.9, :], "x–y"),
+        (lambda ds: ds.r[:, :, 0.49:0.51], "y–z"),
+        (lambda ds: ds.ray([0.5, 0.5, 0.1], [0.5, 0.5, 0.9]), "y–z"),
+        (lambda ds: ds.ortho_ray(2, (0.3, 0.6)), "y–z"),
+        (lambda ds: ds.cutting([1, 1, 0], "c"), "x–y"),
+        (lambda ds: ds.cutting([0, 0, 1], "c"), "y–z"),
+    ],
+)
+def test_container_diagram_plane(ds, make, plane):
+    assert f"{plane} plane" in _caption(container_html(make(ds)))
+
+
+@pytest.mark.parametrize(
+    "make, kind",
+    [
+        (
+            lambda ds: ds.ellipsoid("c", 0.3, 0.2, 0.1, np.array([1.0, 1, 0]), 0.3),
+            "ellipsoid",
+        ),
+        (lambda ds: ds.disk("c", [1, 0, 1], 0.3, 0.05), "disk"),
+        (lambda ds: ds.covering_grid(1, [0.25] * 3, [16] * 3), "covering_grid"),
+        (lambda ds: ds.arbitrary_grid([0.0] * 3, [0.5] * 3, [8] * 3), "arbitrary_grid"),
+        (lambda ds: ds.index.grids[3], "grid"),
+        (lambda ds: ds.proj(("gas", "density"), 2), "projection along z"),
+    ],
+)
+def test_more_container_diagrams(ds, make, kind):
+    out = container_html(make(ds))
+    assert "<svg" in out
+    assert _caption(out).startswith(kind)
+
+
+def test_tilted_shapes_are_outlines_not_circles(ds):
+    out = container_html(ds.disk("c", [1, 0, 1], 0.3, 0.05))
+    assert "<polygon" in out
+    assert "<ellipse" not in out
+
+
+@pytest.mark.parametrize(
+    "op, name, masks",
+    [
+        ("__and__", "intersection", 1),
+        ("__or__", "union", 0),
+        ("__sub__", "difference", 1),
+        ("__xor__", "symmetric difference", 2),
+    ],
+)
+def test_boolean_diagrams(ds, op, name, masks):
+    reg, sp = ds.r[0.1:0.4, 0.2:0.9, :], ds.sphere("c", 0.2)
+    out = container_html(getattr(reg, op)(sp))
+    assert _caption(out).startswith(f"{name} of 2 objects")
+    assert out.count("<mask ") == masks
+    assert "YTRegion" in out and "YTSphere" in out
+
+
+def test_intersection_container_is_masked(ds):
+    reg, sp = ds.r[0.1:0.4, 0.2:0.9, :], ds.sphere("c", 0.2)
+    assert "<mask " in container_html(ds.intersection([reg, sp]))
+    assert "<mask " not in container_html(ds.union([reg, sp]))
+
+
+def test_data_source_shown(ds):
+    reg = ds.r[0.1:0.4, 0.2:0.9, :]
+    out = container_html(ds.sphere("c", 0.3, data_source=reg))
+    assert "<th>data_source</th>" in out
+    assert "dashed: data source" in _caption(out)
+    plain = container_html(ds.sphere("c", 0.3))
+    assert "data_source" not in plain
+
+
+def test_implicit_data_sources_hidden(ds):
+    for obj in (
+        ds.covering_grid(1, [0.25] * 3, [16] * 3),
+        ds.sphere("c", 0.2).cut_region(["obj['gas', 'density'] > 0.5"]),
+    ):
+        assert "data_source" not in container_html(obj)
+
+
+def test_grid_patch_rows(ds):
+    g = ds.index.grids[3]
+    out = container_html(g)
+    assert "<th>level</th>" in out
+    assert " × ".join(str(int(v)) for v in g.ActiveDimensions) in out
 
 
 def test_container_repr_lists_loaded_fields(ds):

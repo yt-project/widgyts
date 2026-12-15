@@ -245,6 +245,27 @@ class _Canvas:
             f"x2='{self.x(b[0]):.1f}' y2='{self.y(b[1]):.1f}' {_attrs(attrs)}/>"
         )
 
+    def polygon(self, pts, **attrs):
+        p = " ".join(f"{self.x(a):.1f},{self.y(b):.1f}" for a, b in pts)
+        self.parts.append(f"<polygon points='{p}' {_attrs(attrs)}/>")
+
+    def arrow(self, a, b, **attrs):
+        x0, y0, x1, y1 = self.x(a[0]), self.y(a[1]), self.x(b[0]), self.y(b[1])
+        d = np.hypot(x1 - x0, y1 - y0) or 1.0
+        ux, uy = (x1 - x0) / d, (y1 - y0) / d
+        head = [
+            (x1, y1),
+            (x1 - 7 * ux + 3.5 * uy, y1 - 7 * uy - 3.5 * ux),
+            (x1 - 7 * ux - 3.5 * uy, y1 - 7 * uy + 3.5 * ux),
+        ]
+        self.parts.append(
+            f"<line x1='{x0:.1f}' y1='{y0:.1f}' x2='{x1:.1f}' y2='{y1:.1f}' "
+            f"stroke-width='1.5' {_attrs(attrs)}/>"
+        )
+        pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in head)
+        fill = attrs.get("style", "").replace("stroke:", "fill:")
+        self.parts.append(f"<polygon points='{pts}' style='{fill}'/>")
+
     def image(self, lo, hi, png_b64):
         x0, x1 = sorted((self.x(lo[0]), self.x(hi[0])))
         y0, y1 = sorted((self.y(lo[1]), self.y(hi[1])))
@@ -600,6 +621,306 @@ def _nesting_svg(gle, gre, levels, colors, ds) -> str:
     )
 
 
+def _len(v) -> float:
+    return float(v.to("code_length").d) if hasattr(v, "units") else float(v)
+
+
+def _vec(v):
+    if hasattr(v, "units"):
+        return _code(v)
+    return np.asarray(v, dtype="f8")
+
+
+def _unit(v):
+    v = np.asarray(v, dtype="f8")
+    return v / np.linalg.norm(v)
+
+
+def _perp_basis(n):
+    """Two unit vectors spanning the plane perpendicular to ``n``."""
+    n = _unit(n)
+    a = np.array([1.0, 0, 0]) if abs(n[0]) < 0.9 else np.array([0, 1.0, 0])
+    u = _unit(np.cross(n, a))
+    return u, np.cross(n, u)
+
+
+def _hull(pts):
+    """Convex hull of 2D points (Andrew's monotone chain), counter-clockwise."""
+    pts = sorted({(round(float(a), 12), round(float(b), 12)) for a, b in pts})
+    if len(pts) <= 2:
+        return pts
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower, upper = [], []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def _box_corners(lo, hi):
+    return np.array(
+        [
+            [(lo, hi)[i][0], (lo, hi)[j][1], (lo, hi)[k][2]]
+            for i in (0, 1)
+            for j in (0, 1)
+            for k in (0, 1)
+        ]
+    )
+
+
+def _plane_box_points(ds, center, normal):
+    """Points where a plane crosses the edges of the domain box."""
+    dle, dre = _code(ds.domain_left_edge), _code(ds.domain_right_edge)
+    corners = _box_corners(dle, dre)
+    d = (corners - center) @ normal
+    pts = []
+    for i in range(8):
+        for j in range(i + 1, 8):
+            if np.count_nonzero(corners[i] != corners[j]) != 1:
+                continue
+            if d[i] == d[j] or d[i] * d[j] > 0:
+                continue
+            t = d[i] / (d[i] - d[j])
+            pts.append(corners[i] + t * (corners[j] - corners[i]))
+    return np.array(pts)
+
+
+# Shapes are (kind, ...) tuples in 3D code units:
+#   ("box", lo, hi), ("ball", center, r), ("hull", points),
+#   ("segment", a, b), ("dot", p)
+def _shapes(obj) -> list:
+    ds = obj.ds
+    kind = getattr(obj, "_type_name", "")
+    members = getattr(obj, "data_objects", None)
+    if members is not None:
+        return [s for m in members for s in _shapes(m)]
+    if kind == "bool":
+        return _shapes(obj.dobj1) + _shapes(obj.dobj2)
+    if kind == "cut_region":
+        return _shapes(obj.base_object)
+    if kind == "grid":
+        return [("box", _vec(obj.LeftEdge), _vec(obj.RightEdge))]
+    if kind in ("region", "covering_grid", "arbitrary_grid", "smoothed_covering_grid"):
+        return [("box", _vec(obj.left_edge), _vec(obj.right_edge))]
+    if kind == "sphere":
+        return [("ball", _vec(obj.center), _len(obj.radius))]
+    if kind == "ellipsoid":
+        c = _vec(obj.center)
+        axes = [
+            _len(a) * _unit(e)
+            for a, e in ((obj._A, obj._e0), (obj._B, obj._e1), (obj._C, obj._e2))
+        ]
+        th, ph = np.meshgrid(np.linspace(0, 2 * np.pi, 48), np.linspace(0, np.pi, 24))
+        th, ph = th.ravel(), ph.ravel()
+        pts = (
+            c
+            + np.outer(np.cos(th) * np.sin(ph), axes[0])
+            + np.outer(np.sin(th) * np.sin(ph), axes[1])
+            + np.outer(np.cos(ph), axes[2])
+        )
+        return [("hull", pts)]
+    if kind == "disk":
+        c, n = _vec(obj.center), _unit(obj._norm_vec)
+        r, h = _len(obj.radius), _len(obj.height)
+        u, v = _perp_basis(n)
+        t = np.linspace(0, 2 * np.pi, 64)
+        rim = np.outer(r * np.cos(t), u) + np.outer(r * np.sin(t), v)
+        return [("hull", np.vstack([c + h * n + rim, c - h * n + rim]))]
+    if kind == "cutting":
+        pts = _plane_box_points(ds, _vec(obj.center), _unit(obj._norm_vec))
+        return [("hull", pts)] if len(pts) else []
+    if kind == "ray":
+        return [("segment", _vec(obj.start_point), _vec(obj.end_point))]
+    if kind == "ortho_ray":
+        a, b = _code(ds.domain_left_edge), _code(ds.domain_right_edge)
+        a[obj.px_ax] = b[obj.px_ax] = _len(obj.px)
+        a[obj.py_ax] = b[obj.py_ax] = _len(obj.py)
+        return [("segment", a, b)]
+    if kind == "point":
+        return [("dot", _vec(obj.p))]
+    return []
+
+
+def _shape_bounds(shape):
+    kind = shape[0]
+    if kind == "box":
+        return shape[1], shape[2]
+    if kind == "ball":
+        return shape[1] - shape[2], shape[1] + shape[2]
+    if kind == "hull":
+        return shape[1].min(axis=0), shape[1].max(axis=0)
+    if kind == "segment":
+        return np.minimum(shape[1], shape[2]), np.maximum(shape[1], shape[2])
+    return shape[1], shape[1]
+
+
+# The three axis-aligned planes, as (horizontal, vertical) axes, in yt's order
+# for looking down z, x and y.
+_PLANES = ((0, 1), (1, 2), (2, 0))
+
+
+def _choose_plane(ds, shapes):
+    """Pick the plane that shows the most of the shapes' extent.
+
+    An axis says little about a solid shape when the shape spans either none
+    or all of the domain along it; for a line segment, only its length along
+    the axis matters.  Stay with x-y unless another plane shows at least twice
+    as much.
+    """
+    if ds.dimensionality < 3 or not shapes:
+        return _PLANES[0]
+    dw = _code(ds.domain_width)
+    score = np.zeros(3)
+    for shape in shapes:
+        lo, hi = _shape_bounds(shape)
+        frac = np.clip((hi - lo) / dw, 0, 1)
+        score += frac if shape[0] == "segment" else np.minimum(frac, 1 - frac)
+    info = [score[i] + score[j] for i, j in _PLANES]
+    if info[0] >= 0.5 * max(info):
+        return _PLANES[0]
+    return _PLANES[int(np.argmax(info))]
+
+
+_BOOL_NAMES = {
+    "AND": "intersection",
+    "OR": "union",
+    "NEG": "difference",
+    "XOR": "symmetric difference",
+}
+
+
+def _region_tree(obj):
+    """Set operations over an object's shapes.
+
+    Nodes are ``(op, children)``, with ``("LEAF", shapes)`` at the bottom.
+    """
+    kind = getattr(obj, "_type_name", "")
+    members = getattr(obj, "data_objects", None)
+    if members is not None:
+        op = "AND" if kind == "intersection" else "OR"
+        return (op, [_region_tree(m) for m in members])
+    if kind == "bool":
+        return (obj.op, [_region_tree(obj.dobj1), _region_tree(obj.dobj2)])
+    if kind == "cut_region":
+        return _region_tree(obj.base_object)
+    return ("LEAF", _shapes(obj))
+
+
+def _tree_leaves(node):
+    if node[0] == "LEAF":
+        return list(node[1])
+    return [s for child in node[1] for s in _tree_leaves(child)]
+
+
+def _capture(cv, draw) -> str:
+    saved, cv.parts = cv.parts, []
+    try:
+        draw()
+        return "".join(cv.parts)
+    finally:
+        cv.parts = saved
+
+
+def _tree_fill(cv, ds, node, ix, iy, color, area_opacity=1.0) -> str:
+    """SVG whose painted area is the node's region, using masks for set ops."""
+    op, children = node
+    if op == "LEAF":
+        area = {"style": f"fill: {color}; fill-opacity: {area_opacity}; stroke: none"}
+        line = {"style": f"stroke: {color}"}
+        return _capture(
+            cv,
+            lambda: [_draw_shape(cv, ds, s, ix, iy, area, line) for s in children],
+        )
+    W, H = cv.w + 2 * cv.pad, cv.h + 2 * cv.pad
+
+    def mask(child, invert):
+        mid = f"m{uuid.uuid4().hex[:8]}"
+        bg = f"<rect width='{W:.0f}' height='{H:.0f}' fill='white'/>" if invert else ""
+        body = _tree_fill(cv, ds, child, ix, iy, "black" if invert else "white")
+        return mid, (
+            f"<mask id='{mid}' maskUnits='userSpaceOnUse' x='0' y='0' "
+            f"width='{W:.0f}' height='{H:.0f}'>{bg}{body}</mask>"
+        )
+
+    def masked(inner, child, invert):
+        mid, defs = mask(child, invert)
+        return f"{defs}<g mask='url(#{mid})'>{inner}</g>"
+
+    fills = [
+        lambda c=c: _tree_fill(cv, ds, c, ix, iy, color, area_opacity) for c in children
+    ]
+    if op == "OR":
+        return "".join(f() for f in fills)
+    if op == "AND":
+        out = fills[0]()
+        for child in children[1:]:
+            out = masked(out, child, invert=False)
+        return out
+    if op == "NEG":
+        return masked(fills[0](), children[1], invert=True)
+    if op == "XOR":
+        a, b = children
+        return masked(fills[0](), b, invert=True) + masked(fills[1](), a, invert=True)
+    return ""
+
+
+def _draw_shape(cv, ds, shape, ix, iy, attrs, line_attrs):
+    kind = shape[0]
+    if kind == "box":
+        cv.rect(shape[1][[ix, iy]], shape[2][[ix, iy]], **attrs)
+    elif kind == "ball":
+        cv.circle(shape[1][[ix, iy]], shape[2], **attrs)
+    elif kind == "hull":
+        cv.polygon(_hull(shape[1][:, [ix, iy]]), **attrs)
+    elif kind == "segment":
+        cv.line(shape[1][[ix, iy]], shape[2][[ix, iy]], stroke_width="2", **line_attrs)
+    elif kind == "dot":
+        r = float(_code(ds.domain_width).max()) / 80
+        cv.circle(shape[1][[ix, iy]], r, **attrs)
+
+
+def _data_source(obj):
+    src = getattr(obj, "_data_source", None)
+    if src is None:
+        src = getattr(obj, "data_source", None)
+    if src is None or src is obj or src is getattr(obj, "base_object", None):
+        return None
+    if _is_whole_domain(src) or _is_own_bounds(obj, src):
+        return None
+    return src
+
+
+def _is_own_bounds(obj, src) -> bool:
+    """Grid-like objects build a region from their own bounds as data source."""
+    if getattr(src, "_type_name", "") != "region":
+        return False
+    if not hasattr(obj, "left_edge") or not hasattr(obj, "dds"):
+        return False
+    tol = 2 * float(_vec(obj.dds).max()) * (1 + getattr(obj, "_num_ghost_zones", 0))
+    return bool(
+        np.allclose(_vec(src.left_edge), _vec(obj.left_edge), atol=tol)
+        and np.allclose(_vec(src.right_edge), _vec(obj.right_edge), atol=tol)
+    )
+
+
+def _is_whole_domain(obj) -> bool:
+    if getattr(obj, "_type_name", "") != "region":
+        return False
+    ds = obj.ds
+    return bool(
+        np.allclose(_vec(obj.left_edge), _code(ds.domain_left_edge))
+        and np.allclose(_vec(obj.right_edge), _code(ds.domain_right_edge))
+    )
+
+
 def _container_svg(obj) -> str:
     ds = obj.ds
     if str(ds.geometry) not in ("cartesian", "Geometry.CARTESIAN"):
@@ -614,68 +935,104 @@ def _container_svg(obj) -> str:
         "stroke_width": "1.5",
     }
     hl_line = {"style": f"stroke: {accent}"}
+    ctx = {
+        "fill": "none",
+        "stroke": "currentColor",
+        "stroke_dasharray": "4 3",
+        "stroke_opacity": "0.7",
+    }
+    ctx_line = {"stroke": "currentColor", "stroke_dasharray": "4 3"}
     names = _axis_names(ds)
     try:
-        if kind == "region":
-            cv, dle, dre = _domain_canvas(ds)
-            cv.rect(dle[:2], dre[:2], fill="none", stroke="currentColor")
-            cv.rect(_code(obj.left_edge)[:2], _code(obj.right_edge)[:2], **hl)
-            cap = f"region in the {names[0]}–{names[1]} plane"
-        elif kind in ("sphere", "disk", "ellipsoid"):
-            cv, dle, dre = _domain_canvas(ds)
-            cv.rect(dle[:2], dre[:2], fill="none", stroke="currentColor")
-            c = _code(obj.center)
-            r = float(
-                (obj.radius if kind != "ellipsoid" else obj._A).to("code_length").d
-            )
-            cv.circle(c[:2], r, **hl)
-            cap = f"{kind} projected on the {names[0]}–{names[1]} plane"
-        elif kind in ("slice", "cutting"):
+        src = _data_source(obj)
+        context = _shapes(src) if src is not None else []
+        dle, dre = _code(ds.domain_left_edge), _code(ds.domain_right_edge)
+        if kind == "slice" or "proj" in kind:
+            ax = int(obj.axis)
+            ix, iy = (ax + 1) % 3, ax
+            cv, dle, dre = _domain_canvas(ds, ix, iy)
+            cv.rect(dle[[ix, iy]], dre[[ix, iy]], fill="none", stroke="currentColor")
+            for s in context:
+                _draw_shape(cv, ds, s, ix, iy, ctx, ctx_line)
             if kind == "slice":
-                ax = int(obj.axis)
-                other = (ax + 1) % 3
-                cv, dle, dre = _domain_canvas(ds, other, ax)
-                cv.rect(
-                    dle[[other, ax]],
-                    dre[[other, ax]],
-                    fill="none",
-                    stroke="currentColor",
-                )
-                coord = float(obj.coord.to("code_length").d)
+                coord = _len(obj.coord)
                 cv.line(
-                    (dle[other], coord),
-                    (dre[other], coord),
-                    stroke_width="2.5",
-                    **hl_line,
+                    (dle[ix], coord), (dre[ix], coord), stroke_width="2.5", **hl_line
                 )
                 cap = f"slice at {names[ax]} = {_fmt_num(coord)} (side view)"
             else:
-                return ""
-        elif kind in ("ray", "ortho_ray"):
-            cv, dle, dre = _domain_canvas(ds)
-            cv.rect(dle[:2], dre[:2], fill="none", stroke="currentColor")
-            if kind == "ray":
-                a, b = _code(obj.start_point), _code(obj.end_point)
-            else:
-                a, b = dle.copy(), dre.copy()
-                a[obj.px_ax] = b[obj.px_ax] = float(obj.px)
-                a[obj.py_ax] = b[obj.py_ax] = float(obj.py)
-            cv.line(a[:2], b[:2], stroke_width="2", **hl_line)
-            cap = f"{kind} in the {names[0]}–{names[1]} plane"
-        elif kind == "point":
-            cv, dle, dre = _domain_canvas(ds)
-            cv.rect(dle[:2], dre[:2], fill="none", stroke="currentColor")
-            p = _code(obj.p)
-            cv.circle(
-                p[:2], float(ds.domain_width.to("code_length").d.max()) / 80, **hl
-            )
-            cap = "point"
-        else:
+                lo, hi = dle[ix], dre[ix]
+                if context:
+                    b = [_shape_bounds(s) for s in context]
+                    lo = max(lo, min(x[0][ix] for x in b))
+                    hi = min(hi, max(x[1][ix] for x in b))
+                for f in (0.2, 0.5, 0.8):
+                    x = lo + f * (hi - lo)
+                    cv.arrow((x, dre[iy]), (x, dle[iy]), **hl_line)
+                cap = f"projection along {names[ax]} (side view)"
+            if context:
+                cap += "; dashed: data source"
+            return cv.render(_e(cap))
+
+        shapes = _shapes(obj)
+        if not shapes:
             return ""
+        if kind == "cutting":
+            # View the plane edge-on: look along the axis least aligned with
+            # its normal, preferring z.
+            n = np.abs(_unit(obj._norm_vec))
+            drop = 2 if np.isclose(n[2], n.min()) else int(np.argmin(n))
+            ix, iy = _PLANES[(2, 0, 1).index(drop)]
+        else:
+            ix, iy = _choose_plane(ds, shapes + context)
+        if ds.dimensionality == 2:
+            ix, iy = 0, 1
+        cv, dle, dre = _domain_canvas(ds, ix, iy)
+        cv.rect(dle[[ix, iy]], dre[[ix, iy]], fill="none", stroke="currentColor")
+        for s in context:
+            _draw_shape(cv, ds, s, ix, iy, ctx, ctx_line)
+        tree = _region_tree(obj)
+        leaves = _tree_leaves(tree)
+        if any(s[0] == "segment" for s in leaves):
+            # Lines must stay fully opaque, so fade only the areas.
+            fill = _tree_fill(cv, ds, tree, ix, iy, accent, area_opacity=0.3)
+            cv.parts.append(f"<g>{fill}</g>")
+        else:
+            fill = _tree_fill(cv, ds, tree, ix, iy, accent)
+            cv.parts.append(f"<g style='opacity: 0.3'>{fill}</g>")
+        combined = tree[0] != "LEAF" or kind == "cut_region"
+        outline = {"style": f"fill: none; stroke: {accent}", "stroke_width": "1.5"}
+        outline_line = dict(hl_line)
+        if combined:
+            outline["stroke_dasharray"] = "4 3"
+            outline_line = {
+                "style": f"stroke: {accent}; stroke-opacity: 0.5",
+                "stroke_dasharray": "4 3",
+            }
+        for s in leaves:
+            if s[0] == "dot":
+                _draw_shape(cv, ds, s, ix, iy, hl, hl_line)
+            elif s[0] == "segment" and combined:
+                _draw_shape(cv, ds, s, ix, iy, outline, outline_line)
+            elif s[0] != "segment":
+                _draw_shape(cv, ds, s, ix, iy, outline, hl_line)
+        plane = f"{names[ix]}–{names[iy]} plane"
+        if getattr(obj, "data_objects", None) is not None:
+            cap = f"{kind} of {len(obj.data_objects)} objects, {plane}"
+        elif kind == "bool":
+            cap = f"{_BOOL_NAMES.get(obj.op, obj.op.lower())} of 2 objects, {plane}"
+        elif kind == "cut_region":
+            cap = f"cut region within its base object, {plane}"
+        elif kind == "point":
+            cap = f"point, {plane}"
+        else:
+            cap = f"{kind}, {plane}"
+        if context:
+            cap += "; dashed: data source"
+        return cv.render(_e(cap))
     except Exception:
         # Diagrams are decoration; never let them break the repr.
         return ""
-    return cv.render(cap)
 
 
 # --------------------------------------------------------------------------
@@ -982,6 +1339,82 @@ def _selection_section(obj) -> str:
     return _section("Selection", _table(rows), open_=True)
 
 
+def _is_container(v) -> bool:
+    return hasattr(v, "_type_name") and hasattr(v, "ds")
+
+
+def _describe(o) -> str:
+    """One-line summary of a data container, for nesting inside another repr."""
+    kind = getattr(o, "_type_name", "")
+    body = ""
+    try:
+        if kind == "region":
+            lo, hi = _vec(o.left_edge), _vec(o.right_edge)
+            spans = zip(lo, hi, strict=True)
+            body = ", ".join(f"{_fmt_num(a)}–{_fmt_num(b)}" for a, b in spans)
+            body = f"[{body}]"
+        elif kind == "sphere":
+            c = ", ".join(_fmt_num(v) for v in _vec(o.center))
+            body = f"center [{c}], radius {_fmt_num(_len(o.radius))}"
+        elif getattr(o, "data_objects", None) is not None:
+            body = f"{len(o.data_objects)} objects"
+        elif kind == "bool":
+            body = _BOOL_NAMES.get(o.op, o.op.lower())
+    except Exception:
+        body = ""
+    out = f"<code>{_e(type(o).__name__)}</code>"
+    if body:
+        out += f" <span class='yt-muted'>{_e(body)}</span>"
+    return out
+
+
+def _arg_html(ds, arg, val) -> str:
+    if _is_container(val):
+        return _describe(val)
+    if isinstance(val, (list, tuple)) and val and all(map(_is_container, val)):
+        return "<br>".join(_describe(v) for v in val)
+    if arg == "op" and val in _BOOL_NAMES:
+        return f"{_BOOL_NAMES[val]} <span class='yt-muted'>({_e(val)})</span>"
+    if isinstance(val, (list, tuple)) and val and all(isinstance(v, str) for v in val):
+        return "<br>".join(f"<code>{_e(v)}</code>" for v in val)
+    if arg == "ActiveDimensions":
+        return " × ".join(str(int(v)) for v in val)
+    if hasattr(val, "units"):
+        return _fmt_quantity(val)
+    if arg == "axis" and isinstance(val, (int, np.integer)):
+        return f"{int(val)} ({_e(_axis_names(ds)[int(val)])})"
+    if isinstance(val, (list, tuple)) and val and all(map(_is_field_tuple, val)):
+        return "<br>".join(f"<code>{_e(', '.join(f))}</code>" for f in val)
+    return f"<code>{_e(_short(val))}</code>"
+
+
+def _is_field_tuple(f) -> bool:
+    return isinstance(f, tuple) and all(isinstance(x, str) for x in f)
+
+
+_ARG_LABELS = {"ActiveDimensions": "dimensions", "dobj1": "first", "dobj2": "second"}
+
+
+def _grid_rows(g) -> list:
+    rows = [
+        _row("level", str(int(g.Level))),
+        _row("left_edge", _fmt_quantity(g.LeftEdge)),
+        _row("right_edge", _fmt_quantity(g.RightEdge)),
+        _row("dimensions", " × ".join(str(int(v)) for v in g.ActiveDimensions)),
+        _row("cell width", _fmt_quantity(g.dds)),
+    ]
+    parent = getattr(g, "_parent_id", -1)
+    if isinstance(parent, (int, np.integer)) and parent >= 0:
+        rows.append(_row("parent", f"grid {int(parent)}"))
+    children = getattr(g, "_children_ids", None)
+    if children is not None:
+        rows.append(_row("children", f"{len(children):,}"))
+    n = getattr(g, "NumberOfParticles", 0)
+    if n:
+        rows.append(_row("particles", f"{int(n):,}"))
+    return rows
+
+
 def container_html(obj) -> str:
     """HTML summary of a yt data container, describing only data in memory."""
     ds = obj.ds
@@ -996,13 +1429,20 @@ def container_html(obj) -> str:
         val = getattr(obj, arg, None)
         if val is None:
             continue
-        if hasattr(val, "units"):
-            rendered = _fmt_quantity(val)
-        elif arg == "axis" and isinstance(val, (int, np.integer)):
-            rendered = f"{int(val)} ({_e(_axis_names(ds)[int(val)])})"
-        else:
-            rendered = f"<code>{_e(_short(val))}</code>"
-        rows.append(_row(arg.lstrip("_"), rendered))
+        label = _ARG_LABELS.get(arg, arg.lstrip("_"))
+        rows.append(_row(label, _arg_html(ds, arg, val)))
+    if kind in ("covering_grid", "smoothed_covering_grid"):
+        rows.append(_row("right_edge", _fmt_quantity(obj.right_edge)))
+    if kind == "grid":
+        try:
+            rows.extend(_grid_rows(obj))
+        except Exception:
+            pass
+    if "dds" in vars(obj) and kind != "grid":
+        rows.append(_row("cell width", _fmt_quantity(obj.dds)))
+    src = _data_source(obj)
+    if src is not None:
+        rows.append(_row("data_source", _describe(src)))
     main = _table(rows)
     try:
         main += _selection_section(obj)
