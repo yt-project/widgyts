@@ -379,6 +379,21 @@ class WidgytsCanvasViewer(ipycanvas.Canvas):
         return out.getvalue()
 
 
+_png_fallback = True
+
+
+def enable_png_fallback():
+    """Include a static PNG when displaying widgyts viewers (the default)."""
+    global _png_fallback
+    _png_fallback = True
+
+
+def disable_png_fallback():
+    """Display widgyts viewers without a static PNG fallback."""
+    global _png_fallback
+    _png_fallback = False
+
+
 class WidgytsViewer(ipywidgets.HBox):
     """Controls plus canvas, with a static PNG in the display mime bundle.
 
@@ -386,9 +401,12 @@ class WidgytsViewer(ipywidgets.HBox):
     ``application/vnd.jupyter.widget-view+json`` entry; everything else
     (GitHub, nbviewer, nbconvert, VS Code without a kernel, Sphinx) falls back
     to ``image/png`` instead of an empty cell.
+
+    ``include_png`` overrides :func:`enable_png_fallback` and
+    :func:`disable_png_fallback` for this viewer; ``None`` follows them.
     """
 
-    include_png = traitlets.Bool(True)
+    include_png = traitlets.Bool(None, allow_none=True)
 
     @property
     def canvas(self):
@@ -396,7 +414,8 @@ class WidgytsViewer(ipywidgets.HBox):
 
     def _repr_mimebundle_(self, **kwargs):
         data = super()._repr_mimebundle_(**kwargs)
-        if not data or not self.include_png:
+        include_png = _png_fallback if self.include_png is None else self.include_png
+        if not data or not include_png:
             return data
         try:
             png = self.canvas.to_png()

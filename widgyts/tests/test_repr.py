@@ -11,7 +11,12 @@ from yt.testing import fake_amr_ds, fake_particle_ds, fake_random_ds
 
 from widgyts import container_html, dataset_html
 from widgyts._ipython import disable_rich_repr, enable_rich_repr
-from widgyts.image_canvas import WidgytsViewer, display_yt
+from widgyts.image_canvas import (
+    WidgytsViewer,
+    disable_png_fallback,
+    display_yt,
+    enable_png_fallback,
+)
 
 
 @pytest.fixture
@@ -120,6 +125,21 @@ def test_viewer_mimebundle_has_png_fallback():
     assert png.startswith(b"\x89PNG")
     viewer.include_png = False
     assert "image/png" not in viewer._repr_mimebundle_()
+
+
+def test_png_fallback_global_switch():
+    ds = fake_random_ds(16, fields=["density"], units=["g/cm**3"])
+    viewer = display_yt(ds.r[:, :, 0.5], ("gas", "density"))
+    try:
+        disable_png_fallback()
+        assert "image/png" not in viewer._repr_mimebundle_()
+        viewer.include_png = True
+        assert "image/png" in viewer._repr_mimebundle_()
+        enable_png_fallback()
+        viewer.include_png = None
+        assert "image/png" in viewer._repr_mimebundle_()
+    finally:
+        enable_png_fallback()
 
 
 def test_png_orientation():
