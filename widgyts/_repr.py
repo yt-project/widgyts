@@ -110,6 +110,13 @@ def _fmt_num(v) -> str:
     return f"{v:.3e}"
 
 
+def _fmt_bytes(n) -> str:
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if n < 1024 or unit == "TiB":
+            return f"{n:,.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
 def _fmt_quantity(q) -> str:
     """Format a unyt quantity or array compactly, e.g. ``[0, 0, 0] code_length``."""
     units = getattr(q, "units", None)
@@ -856,6 +863,125 @@ def _fields_section(ds) -> str:
     return _section("On-disk fields", "".join(parts) + hint, count=len(ds.field_list))
 
 
+# Per-container memo of min/max for arrays in ``field_data``.  The weak
+# reference to the array detects a field being reloaded or replaced.
+_FIELD_RANGE_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _field_range(obj, key, arr):
+    try:
+        memo = _FIELD_RANGE_CACHE.setdefault(obj, {})
+    except TypeError:
+        memo = {}
+    hit = memo.get(key)
+    if hit is not None and hit[0]() is arr:
+        return hit[1], hit[2]
+    d = np.asarray(getattr(arr, "d", arr))
+    lo, hi = np.nanmin(d), np.nanmax(d)
+    try:
+        memo[key] = (weakref.ref(arr), lo, hi)
+    except TypeError:
+        pass
+    return lo, hi
+
+
+def _cached_extrema(obj):
+    """yt's own extrema cache, filled by ``obj.min()``, ``obj.max()`` etc."""
+    out = {}
+    for key, (lo, hi) in (getattr(obj, "_extrema_cache", None) or {}).items():
+        try:
+            key = obj._determine_fields(key)[0]
+        except Exception:
+            pass
+        out[key] = (lo, hi)
+    return out
+
+
+def _fields_table(obj) -> str:
+    fd = getattr(obj, "field_data", {}) or {}
+    extrema = _cached_extrema(obj)
+    keys = list(fd) + [k for k in extrema if k not in fd]
+    if not keys:
+        return (
+            "<div class='yt-hint'>No fields loaded yet; e.g. "
+            "<code>obj['gas', 'density']</code> reads data on first access.</div>"
+        )
+    trs = []
+    total = 0
+    for key in keys:
+        name = ", ".join(key) if isinstance(key, tuple) else key
+        arr = fd.get(key)
+        rng = ""
+        if key in extrema:
+            lo, hi = extrema[key]
+            rng = f"{_fmt_num(lo)} … {_fmt_num(hi)}"
+            units = getattr(lo, "units", "")
+        if arr is None:
+            size, mem = "—", "<span class='yt-muted'>not in memory</span>"
+        else:
+            units = getattr(arr, "units", "")
+            n = getattr(arr, "size", 0)
+            nbytes = getattr(arr, "nbytes", 0)
+            total += nbytes
+            size, mem = f"{n:,}", _fmt_bytes(nbytes)
+            if not rng and n and n <= _MAX_MINMAX_SIZE:
+                lo, hi = _field_range(obj, key, arr)
+                rng = f"{_fmt_num(lo)} … {_fmt_num(hi)}"
+        trs.append(
+            f"<tr><td><code>{_e(name)}</code></td>"
+            f"<td class='yt-num'>{size}</td><td class='yt-num'>{mem}</td>"
+            f"<td class='yt-num'>{rng}</td>"
+            f"<td class='yt-muted'>{_e(units)}</td></tr>"
+        )
+    body = (
+        "<table><tr><th>field</th><th>size</th><th>memory</th><th>range</th>"
+        "<th>units</th></tr>" + "".join(trs) + "</table>"
+    )
+    count = f"{len(keys)}, {_fmt_bytes(total)} in memory" if total else len(keys)
+    return _section("Fields", body, count=count, open_=True)
+
+
+def _selection_section(obj) -> str:
+    """What yt resolved the selection to; present only after a first read."""
+    info = vars(obj).get("_chunk_info")
+    if info is None:
+        return ""
+    chunks = [c for c in info if c is not None]
+    rows = []
+    size = vars(obj).get("size")
+    if isinstance(size, (int, np.integer)):
+        rows.append(_row("cells", f"{int(size):,}"))
+        per_field = _fmt_bytes(int(size) * 8)
+        rows.append(
+            _row("per field", f"≈ {per_field} <span class='yt-muted'>as float64</span>")
+        )
+    if chunks and hasattr(chunks[0], "Level"):
+        counts = np.bincount([int(g.Level) for g in chunks])
+        levels = np.nonzero(counts)[0]
+        per = ""
+        if len(counts) <= _MAX_LEVEL_ROWS_OPEN:
+            per = " · ".join(f"L{i} {c:,}" for i, c in enumerate(counts) if c)
+            per = f"<br><span class='yt-muted'>{per}</span>"
+        rows.append(
+            _row(
+                "grids",
+                f"{len(chunks):,} <span class='yt-muted'>levels "
+                f"{levels[0]}–{levels[-1]}</span>{per}",
+            )
+        )
+        files = {g.filename for g in chunks if getattr(g, "filename", None)}
+        if files:
+            rows.append(_row("files", f"{len(files):,}"))
+    elif chunks and hasattr(chunks[0], "data_files"):
+        files = {getattr(df, "filename", id(df)) for c in chunks for df in c.data_files}
+        rows.append(_row("data files", f"{len(files):,}"))
+    elif chunks and hasattr(chunks[0], "domain_id"):
+        rows.append(_row("domains", f"{len(chunks):,}"))
+    else:
+        rows.append(_row("chunks", f"{len(chunks):,}"))
+    return _section("Selection", _table(rows), open_=True)
+
+
 def container_html(obj) -> str:
     """HTML summary of a yt data container, describing only data in memory."""
     ds = obj.ds
@@ -878,33 +1004,9 @@ def container_html(obj) -> str:
             rendered = f"<code>{_e(_short(val))}</code>"
         rows.append(_row(arg.lstrip("_"), rendered))
     main = _table(rows)
-
-    fd = getattr(obj, "field_data", {}) or {}
-    if fd:
-        trs = []
-        for key in fd:
-            arr = fd[key]
-            name = ", ".join(key) if isinstance(key, tuple) else key
-            size = getattr(arr, "size", 0)
-            if size and size <= _MAX_MINMAX_SIZE:
-                d = np.asarray(getattr(arr, "d", arr))
-                rng = f"{_fmt_num(np.nanmin(d))} … {_fmt_num(np.nanmax(d))}"
-            else:
-                rng = ""
-            trs.append(
-                f"<tr><td><code>{_e(name)}</code></td>"
-                f"<td class='yt-num'>{size:,}</td><td class='yt-num'>{rng}</td>"
-                f"<td class='yt-muted'>{_e(getattr(arr, 'units', ''))}</td></tr>"
-            )
-        body = (
-            "<table><tr><th>field</th><th>size</th><th>range</th><th>units</th></tr>"
-            + "".join(trs)
-            + "</table>"
-        )
-        main += _section("Loaded fields", body, count=len(fd), open_=True)
-    else:
-        main += (
-            "<div class='yt-hint'>No fields loaded yet; e.g. "
-            "<code>obj['gas', 'density']</code> reads data on first access.</div>"
-        )
+    try:
+        main += _selection_section(obj)
+    except Exception:
+        pass
+    main += _fields_table(obj)
     return _wrap(header, main, _container_svg(obj))

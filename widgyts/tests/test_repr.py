@@ -73,9 +73,50 @@ def test_container_repr_lists_loaded_fields(ds):
     sp = ds.sphere("c", 0.2)
     sp["gas", "density"]
     out = container_html(sp)
-    assert "Loaded fields" in out
+    assert "Fields" in out
     assert "gas, density" in out
     assert "g/cm**3" in out
+    assert "MiB" in out
+
+
+def test_container_repr_uses_yt_extrema_cache(ds):
+    sp = ds.sphere("c", 0.2)
+    lo, hi = sp.min("density"), sp.max("density")
+    assert not sp.field_data
+    out = container_html(sp)
+    assert "gas, density" in out
+    assert "not in memory" in out
+    assert f"{float(lo):.3e}" in out
+    assert f"{float(hi):.4g}" in out
+    assert not sp.field_data
+
+
+def test_container_repr_range_memo_tracks_reloads(ds):
+    sp = ds.sphere("c", 0.2)
+    sp["gas", "density"]
+    first = container_html(sp)
+    sp.field_data["gas", "density"] = sp["gas", "density"] * 0 + 7
+    out = container_html(sp)
+    assert out != first
+    assert "7 … 7" in out
+
+
+def test_container_repr_selection_grid(ds):
+    sp = ds.sphere("c", 0.2)
+    assert "Selection" not in container_html(sp)
+    sp["gas", "density"]
+    out = container_html(sp)
+    assert "Selection" in out
+    assert f"{sp.size:,}" in out
+    assert f"{len(sp._chunk_info):,} <span class='yt-muted'>levels" in out
+
+
+def test_container_repr_selection_particles():
+    pds = fake_particle_ds(npart=512)
+    ad = pds.all_data()
+    ad["all", "particle_mass"]
+    out = container_html(ad)
+    assert "data files" in out
 
 
 def test_ipython_formatter_roundtrip(ds):
