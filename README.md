@@ -41,7 +41,7 @@ The following assumes you're using conda. If not, you'll need to install nodejs
 in your environemnt separately.
 
 ```bash
-conda create -n widgyts-dev -c conda-forge nodejs python=3.10 jupyterlab=4
+conda create -n widgyts-dev -c conda-forge nodejs python=3.13 jupyterlab=4
 conda activate widgyts-dev
 ```
 
