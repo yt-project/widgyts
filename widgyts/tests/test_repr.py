@@ -2,6 +2,8 @@
 
 import base64
 import io
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -89,6 +91,23 @@ def test_ipython_formatter_roundtrip(ds):
         disable_rich_repr(ip)
         InteractiveShell.clear_instance()
     assert IPython
+
+
+def test_import_enables_rich_repr_in_ipython():
+    pytest.importorskip("IPython")
+    code = """
+from IPython.core.interactiveshell import InteractiveShell
+from yt.testing import fake_amr_ds
+
+ip = InteractiveShell.instance()
+ds = fake_amr_ds(fields=["density"], units=["g/cm**3"])
+assert "text/html" not in ip.display_formatter.format(ds)[0]
+import widgyts
+assert "yt-repr" in ip.display_formatter.format(ds)[0]["text/html"]
+widgyts.disable_rich_repr()
+assert "text/html" not in ip.display_formatter.format(ds)[0]
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 def test_viewer_mimebundle_has_png_fallback():

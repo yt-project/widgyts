@@ -1,4 +1,4 @@
-"""IPython integration: ``%load_ext widgyts``.
+"""IPython integration, enabled on ``import widgyts`` or ``%load_ext widgyts``.
 
 Registers ``text/html`` formatters for yt objects *by name*, so nothing in yt is
 imported or monkeypatched until a yt object is actually displayed.  IPython's

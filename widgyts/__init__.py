@@ -30,6 +30,8 @@ from .dataset_viewer import (
 )
 from .image_canvas import *
 
+enable_rich_repr()
+
 
 def _jupyter_labextension_paths():
     # Only used by `jupyter labextension develop`; regular installs use the
