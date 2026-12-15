@@ -41,7 +41,7 @@ release = version
 extensions = [
     "sphinx.ext.autodoc",
     "nbsphinx",
-    "jupyter_sphinx.execute",
+    "jupyter_sphinx",
     "IPython.sphinxext.ipython_console_highlighting",
     "sphinx.ext.intersphinx",
 ]
