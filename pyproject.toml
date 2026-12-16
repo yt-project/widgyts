@@ -33,8 +33,9 @@ classifiers = [
 ]
 dependencies = [
     "ipycanvas>=0.14",
+    "ipython>=8",
     "ipywidgets>=8.0",
-    "jupyter_server>=2.0.1,<3",
+    "matplotlib>=3.5",
     "numpy>=1.21.2",
     "pythreejs>=2.4",
     "traitlets>=5",
@@ -66,7 +67,6 @@ exclude = [".github", ".vscode", "paper", "node_modules", ".yarn"]
 [tool.hatch.build.targets.wheel.shared-data]
 "widgyts/labextension" = "share/jupyter/labextensions/@yt-project/yt-widgets"
 "install.json" = "share/jupyter/labextensions/@yt-project/yt-widgets/install.json"
-"jupyter-config/widgyts.json" = "etc/jupyter/jupyter_server_config.d/widgyts.json"
 
 [tool.hatch.build.hooks.version]
 path = "widgyts/_version.py"
@@ -104,49 +104,27 @@ before-build-python = ["jlpm clean:all"]
 [tool.check-wheel-contents]
 ignore = ["W002"]
 
-[tool.black]
+[tool.ruff]
 line-length = 88
-target-version = ['py311', 'py312', 'py313', 'py314']
-include = '\.pyi?$'
-exclude = '''
-/(
-    \.eggs
-  | \.git
-  | \.hg
-  | \.mypy_cache
-  | \.tox
-  | \.venv
-  | _build
-  | buck-out
-  | build
-  | dist
-  | src
-  | node_modules
-)/
-'''
+target-version = "py311"
+extend-exclude = ["src", "docs", "node_modules", "paper", "examples"]
 
-
-# To be kept consistent with "Import Formatting" section in CONTRIBUTING.rst
-[tool.isort]
-profile = "black"
-combine_as_imports = true
-# isort can't be applied to yt/__init__.py because it creates circular imports
-skip =  ["src", "docs", "node_modules"]
-known_third_party = [
-  "IPython",
-  "nose",
-  "numpy",
-  "sympy",
-  "matplotlib",
-  "unyt",
-  "git",
-  "yaml",
-  "dateutil",
-  "requests",
-  "coverage",
-  "pytest",
-  "pyx",
-  "glue",
+[tool.ruff.lint]
+select = [
+    "E", "F", "W",  # pycodestyle / pyflakes
+    "B",            # flake8-bugbear
+    "I",            # isort
+    "UP",           # pyupgrade
+    "YTT",          # flake8-2020
 ]
-known_first_party = ["yt"]
-sections = ["FUTURE", "STDLIB", "THIRDPARTY", "FIRSTPARTY", "LOCALFOLDER"]
+ignore = ["E741"]
+
+[tool.ruff.lint.per-file-ignores]
+"widgyts/__init__.py" = ["E402", "F401", "F403"]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+known-third-party = ["yt"]
+
+[tool.pytest.ini_options]
+testpaths = ["widgyts/tests"]

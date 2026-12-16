@@ -8,7 +8,7 @@ Dependencies
 ------------
 
 The widgyts project depends on a number of packages. Minimally, your machine
-should have ``ipywidgets``, ``ipydatawidgets`` and ``yt``.
+should have ``ipywidgets``, ``ipycanvas``, ``pythreejs`` and ``yt``.
 
 For a development version, you will also be required to install `npm
 <https://www.npmjs.com/>`_ and `node.js <https://nodejs.org/en/>`_ to manage
@@ -25,9 +25,9 @@ executing::
 
   $ pip install widgyts
 
-Note that if you do not already have jupyter widgets or jupyter datawidgets
-installed on your machine or in your current active environment,
-this step may take some time.
+The wheel ships a prebuilt JupyterLab/Notebook 7 extension, so nothing else
+needs to be installed or enabled; restart any running JupyterLab server after
+installing.
 
 Installation from Source
 ------------------------
@@ -57,7 +57,6 @@ with JupyterLab) to build the javascript code::
   $ cd widgyts
   $ pip install -e "."
   $ jupyter labextension develop . --overwrite
-  $ jupyter server extension enable widgyts
   $ jlpm build
 
 If you are modifying javascript code, you can watch the source directory and
@@ -66,10 +65,9 @@ rebuild automatically in one terminal while running JupyterLab in another::
   $ jlpm watch
   $ jupyter lab
 
-Note that in previous versions, a server extension was not provided and you
-were required to set up your own mimetype in your local configuration.  This is
-no longer the case: the bundled server extension registers the correct wasm
-mimetype.
+Earlier versions shipped a Jupyter server extension whose only job was to
+register the ``application/wasm`` mimetype.  Python 3.10+ knows this mimetype
+natively, so the server extension has been removed.
 
 To uninstall a development installation::
 

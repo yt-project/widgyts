@@ -4,9 +4,9 @@ from unittest import TestCase
 
 # import pytest
 from numpy import array_equal
+from yt.testing import fake_amr_ds
 
 from widgyts import AMRGridComponent, DatasetViewer, DomainViewer, WidgytsCanvasViewer
-from yt.testing import fake_amr_ds
 
 # from traitlets import HasTraits, TraitError
 

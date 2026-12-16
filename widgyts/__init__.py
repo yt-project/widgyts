@@ -7,7 +7,7 @@ except ImportError:
     # https://pip.pypa.io/en/stable/topics/local-project-installs/#editable-installs
     import warnings
 
-    warnings.warn("Importing 'widgyts' outside a proper installation.")
+    warnings.warn("Importing 'widgyts' outside a proper installation.", stacklevel=2)
     __version__ = "dev"
 
 EXTENSION_VERSION = "~" + __version__
@@ -26,17 +26,3 @@ from .image_canvas import *
 
 def _jupyter_labextension_paths():
     return [{"src": "labextension", "dest": "@yt-project/yt-widgets"}]
-
-
-def _jupyter_server_extension_points():
-    return [{"module": "widgyts"}]
-
-
-def _load_jupyter_server_extension(server_app):
-    """
-    Just add to mimetypes.
-    """
-    import mimetypes
-
-    mimetypes.add_type("application/wasm", ".wasm")
-    server_app.log.info("Registered application/wasm MIME type")
