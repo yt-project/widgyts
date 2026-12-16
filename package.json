@@ -48,8 +48,8 @@
   "scripts": {
     "build": "jlpm build:lib && jlpm build:labextension:dev",
     "build:prod": "jlpm clean && jlpm build:lib:prod && jlpm build:labextension",
-    "build:labextension": "jupyter labextension build .",
-    "build:labextension:dev": "jupyter labextension build --development True .",
+    "build:labextension": "jupyter-builder build .",
+    "build:labextension:dev": "jupyter-builder build --development .",
     "build:lib": "tsc --sourceMap",
     "build:lib:prod": "tsc",
     "clean": "jlpm clean:lib",
@@ -67,7 +67,7 @@
     "prettier:check": "jlpm prettier:base --check",
     "watch": "run-p watch:src watch:labextension",
     "watch:src": "tsc -w --sourceMap",
-    "watch:labextension": "jupyter labextension watch ."
+    "watch:labextension": "jupyter-builder watch ."
   },
   "dependencies": {
     "@data-exp-lab/yt-tools": "^0.5.0",
@@ -80,17 +80,17 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@jupyterlab/builder": "^4.5.11",
+    "@jupyter/builder": "^1.4.0",
     "@types/fscreen": "^1.0.4",
-    "@types/node": "^26.6.6",
-    "eslint": "^10.14.0",
-    "eslint-config-prettier": "^10.1.8",
+    "@types/node": "^26.6.11",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-prettier": "^5.5.7",
-    "npm-run-all2": "^9.0.4",
-    "prettier": "^3.9.10",
+    "npm-run-all2": "^9.1.0",
+    "prettier": "^3.10.1",
     "rimraf": "^6.1.4",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.72.2"
+    "typescript-eslint": "^8.74.0"
   },
   "sideEffects": [
     "style/*.css",
