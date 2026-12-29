@@ -29,6 +29,9 @@ The wheel ships a prebuilt JupyterLab/Notebook 7 extension, so nothing else
 needs to be installed or enabled; restart any running JupyterLab server after
 installing.
 
+Importing ``widgyts`` in IPython or Jupyter also changes how yt datasets and
+data objects display in notebooks; see :ref:`notebook_display`.
+
 Installation from Source
 ------------------------
 

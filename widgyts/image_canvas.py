@@ -1,3 +1,6 @@
+import base64
+import io
+
 import ipycanvas
 import ipywidgets as ipywidgets
 import numpy as np
@@ -334,13 +337,101 @@ class WidgytsCanvasViewer(ipycanvas.Canvas):
         )
         return wc
 
+    def to_png(self):
+        """Render the current view to PNG bytes on the Python side.
+
+        This mirrors what the WASM pixelizer does in the browser, using the
+        arrays already held by the widget (no new I/O).
+        """
+        from matplotlib import colormaps, colors, image
+        from yt.utilities.lib.pixelization_routines import pixelize_cartesian
+
+        vmm = self.variable_mesh_model
+        field = [_ for _ in vmm.field_values if _.field_name == self.current_field]
+        if not field:
+            return None
+        (cx, cy), (wx, wy) = self.frb_model.view_center, self.frb_model.view_width
+        bounds = (cx - wx / 2, cx + wx / 2, cy - wy / 2, cy + wy / 2)
+        buff = np.full(
+            (self.frb_model.height, self.frb_model.width), np.nan, dtype="f8"
+        )
+        # pixelize_cartesian fills buff[y, x] when handed (py, px) ordering.
+        pixelize_cartesian(
+            buff,
+            np.array(vmm._py),  # writable copies for Cython
+            np.array(vmm._px),  # writable copies for Cython
+            np.array(vmm._pdy),  # writable copies for Cython
+            np.array(vmm._pdx),  # writable copies for Cython
+            np.array(field[0]._array),
+            (bounds[2], bounds[3], bounds[0], bounds[1]),
+        )
+        lo, hi = float(self.min_val), float(self.max_val)
+        if self.is_log and lo > 0:
+            norm = colors.LogNorm(lo, hi)
+        else:
+            norm = colors.Normalize(lo, hi)
+        try:
+            cmap = colormaps[self.colormap_name]
+        except KeyError:
+            cmap = colormaps["viridis"]
+        out = io.BytesIO()
+        image.imsave(out, norm(buff), cmap=cmap, origin="lower", format="png")
+        return out.getvalue()
+
+
+_png_fallback = True
+
+
+def enable_png_fallback():
+    """Include a static PNG when displaying widgyts viewers (the default)."""
+    global _png_fallback
+    _png_fallback = True
+
+
+def disable_png_fallback():
+    """Display widgyts viewers without a static PNG fallback."""
+    global _png_fallback
+    _png_fallback = False
+
+
+class WidgytsViewer(ipywidgets.HBox):
+    """Controls plus canvas, with a static PNG in the display mime bundle.
+
+    Frontends that can render live widgets pick the
+    ``application/vnd.jupyter.widget-view+json`` entry; everything else
+    (GitHub, nbviewer, nbconvert, VS Code without a kernel, Sphinx) falls back
+    to ``image/png`` instead of an empty cell.
+
+    ``include_png`` overrides :func:`enable_png_fallback` and
+    :func:`disable_png_fallback` for this viewer; ``None`` follows them.
+    """
+
+    include_png = traitlets.Bool(None, allow_none=True)
+
+    @property
+    def canvas(self):
+        return self.children[-1]
+
+    def _repr_mimebundle_(self, **kwargs):
+        data = super()._repr_mimebundle_(**kwargs)
+        include_png = _png_fallback if self.include_png is None else self.include_png
+        if not data or not include_png:
+            return data
+        try:
+            png = self.canvas.to_png()
+        except Exception:
+            png = None
+        if png:
+            data["image/png"] = base64.b64encode(png).decode("ascii")
+        return data
+
 
 def display_yt(data_object, field):
     # Note what we are doing here: we are taking *views* of these,
     # as the logic in the ndarray traittype doesn't check for subclasses.
     frb = WidgytsCanvasViewer.from_obj(data_object, field)
     controls = frb.setup_controls()
-    return ipywidgets.HBox([controls, frb])
+    return WidgytsViewer([controls, frb])
 
 
 def _2d_display(self, fields=None):

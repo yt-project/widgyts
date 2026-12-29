@@ -12,6 +12,13 @@ except ImportError:
 
 EXTENSION_VERSION = "~" + __version__
 
+from ._ipython import (
+    disable_rich_repr,
+    enable_rich_repr,
+    load_ipython_extension,
+    unload_ipython_extension,
+)
+from ._repr import container_html, dataset_html
 from .dataset_viewer import (
     AMRGridComponent,
     DatasetViewer,
@@ -23,6 +30,10 @@ from .dataset_viewer import (
 )
 from .image_canvas import *
 
+enable_rich_repr()
+
 
 def _jupyter_labextension_paths():
+    # Only used by `jupyter labextension develop`; regular installs use the
+    # wheel's shared-data directory.
     return [{"src": "labextension", "dest": "@yt-project/yt-widgets"}]

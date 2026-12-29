@@ -33,6 +33,7 @@ and the `associated slides <https://munkm.github.io/2018-07-13-scipy/>`_ for mor
 
    install
    getting_started
+   notebook_display
    contributing
    developer_guide
    code_of_conduct
