@@ -43,10 +43,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@dimforge/rapier3d-compat@npm:~0.12.0":
-  version: 0.12.0
-  resolution: "@dimforge/rapier3d-compat@npm:0.12.0"
-  checksum: 86cb3b39925673761aa5dca5429ca44e0c7ac8072472cca925e2ca732be695292e318501a2ab39110be1549d4f143a0af0620246657f76570c8cdd1b0b3df36c
+"@dimforge/rapier3d-compat@npm:~0.21.0":
+  version: 0.21.0
+  resolution: "@dimforge/rapier3d-compat@npm:0.21.0"
+  checksum: ab2dbcc62b10cd7b4b6df6f38b841e712dde5ca2fcf5e7a8706a41740c6b2be234538a64dea5e513e77de65093918f8331b9e81e8c6d1084c25ee86644aac907
   languageName: node
   linkType: hard
 
@@ -213,6 +213,13 @@ __metadata:
   version: 1.1.0
   resolution: "@isaacs/nonrecursive-glob-match@npm:1.1.0"
   checksum: 6985982c2d84de5af54369b77f973a1829e5e2313749b4438445f5b23bd054d2e84763a32eccc41fd71a1b28327d489df9f5c49d0a35cce853494913d993ae18
+  languageName: node
+  linkType: hard
+
+"@isaacs/nonrecursive-glob-match@npm:^1.1.15":
+  version: 1.1.15
+  resolution: "@isaacs/nonrecursive-glob-match@npm:1.1.15"
+  checksum: cb59b05dea10a5ee161a3af447f084032e5744468f2c59382fa4a936fbb1f4602dad26a9fd7f9a9e71af2f82a042e1db4eb8d4f20d8b1d3c023e438238579f3d
   languageName: node
   linkType: hard
 
@@ -1270,17 +1277,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/three@npm:^0.187.0":
-  version: 0.187.0
-  resolution: "@types/three@npm:0.187.0"
+"@types/three@npm:^0.188.0":
+  version: 0.188.0
+  resolution: "@types/three@npm:0.188.0"
   dependencies:
-    "@dimforge/rapier3d-compat": ~0.12.0
+    "@dimforge/rapier3d-compat": ~0.21.0
     "@tweenjs/tween.js": ~23.1.3
     "@types/stats.js": "*"
     "@types/webxr": ">=0.5.17"
     fflate: ~0.8.3
     meshoptimizer: ~1.1.1
-  checksum: 36632dda1334c7732628a17385b0046adfaac9c0acdd81fd8b57a42e26499861772a4a2b8a4a5df76bd429d6f6062519f488d6a954ef09c84def8c264d453589
+  checksum: 42936c229bfc2afa2c9367b50a1bbadf85d9091327ce7d85e9b187c8c28be84ff0530b9a2e73f485721290aa2ccead58372aa61aa1a6b731b9921f95f2391333
   languageName: node
   linkType: hard
 
@@ -1298,105 +1305,109 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@typescript-eslint/eslint-plugin@npm:8.76.0":
-  version: 8.76.0
-  resolution: "@typescript-eslint/eslint-plugin@npm:8.76.0"
+"@typescript-eslint/eslint-plugin@npm:8.79.0":
+  version: 8.79.0
+  resolution: "@typescript-eslint/eslint-plugin@npm:8.79.0"
   dependencies:
     "@eslint-community/regexpp": ^4.12.2
-    "@typescript-eslint/scope-manager": 8.76.0
-    "@typescript-eslint/type-utils": 8.76.0
-    "@typescript-eslint/utils": 8.76.0
-    "@typescript-eslint/visitor-keys": 8.76.0
+    "@typescript-eslint/scope-manager": 8.79.0
+    "@typescript-eslint/type-utils": 8.79.0
+    "@typescript-eslint/utils": 8.79.0
+    "@typescript-eslint/visitor-keys": 8.79.0
     ignore: ^7.0.5
     natural-compare: ^1.4.0
     ts-api-utils: ^2.5.0
   peerDependencies:
-    "@typescript-eslint/parser": ^8.76.0
+    "@typescript-eslint/parser": ^8.79.0
+    "@typescript/native": "*"
     eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
     typescript: ">=4.8.4 <6.1.0"
-  checksum: 1f663c297064940ae46d175422139d573bce654a1986cbb9f84148a1cb4ed41d1927bec6939104f6b29ae367393d0dd615610704aab484192a628172c2618dc6
+  peerDependenciesMeta:
+    "@typescript/native":
+      optional: true
+  checksum: 634412f19667fb0e30c0e90ca0e2f7d76b7659211679877fe87b5f747e64ea5289d0cbaeeed6b2edc9e5e26b5500d20fbf4189f4effaf34eeba293b1eae7cedc
   languageName: node
   linkType: hard
 
-"@typescript-eslint/parser@npm:8.76.0":
-  version: 8.76.0
-  resolution: "@typescript-eslint/parser@npm:8.76.0"
+"@typescript-eslint/parser@npm:8.79.0":
+  version: 8.79.0
+  resolution: "@typescript-eslint/parser@npm:8.79.0"
   dependencies:
-    "@typescript-eslint/scope-manager": 8.76.0
-    "@typescript-eslint/types": 8.76.0
-    "@typescript-eslint/typescript-estree": 8.76.0
-    "@typescript-eslint/visitor-keys": 8.76.0
+    "@typescript-eslint/scope-manager": 8.79.0
+    "@typescript-eslint/types": 8.79.0
+    "@typescript-eslint/typescript-estree": 8.79.0
+    "@typescript-eslint/visitor-keys": 8.79.0
     debug: ^4.4.3
   peerDependencies:
     eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
     typescript: ">=4.8.4 <6.1.0"
-  checksum: 4c95a8693611dd5573b74df83b79f4b612fddda392ec059a8c6382ee3ede4818974536d42848a69eaaaac3aeff8cda25a81ce3a573ea91d57df7159362c1e09a
+  checksum: 4ec96833b8ae152c97a94a80e7141286a6a1cc416c8dff5a9f574773fb13a69246e6c6405bc90c880bde8306ea2ff36b3bfa89fdea94692b13349c0aff61d27c
   languageName: node
   linkType: hard
 
-"@typescript-eslint/project-service@npm:8.76.0":
-  version: 8.76.0
-  resolution: "@typescript-eslint/project-service@npm:8.76.0"
+"@typescript-eslint/project-service@npm:8.79.0":
+  version: 8.79.0
+  resolution: "@typescript-eslint/project-service@npm:8.79.0"
   dependencies:
-    "@typescript-eslint/tsconfig-utils": ^8.76.0
-    "@typescript-eslint/types": ^8.76.0
+    "@typescript-eslint/tsconfig-utils": ^8.79.0
+    "@typescript-eslint/types": ^8.79.0
     debug: ^4.4.3
   peerDependencies:
     typescript: ">=4.8.4 <6.1.0"
-  checksum: e92be1b3d13a9e1f5adc4ec5765caa5f21044cb39a26be4093dc743c8208d71c0be27347a2c35787f51090c3cd5250c025f7027da13384e46ef407a46e4c11b5
+  checksum: 3a41cf2a96bf74d6d2a9e05759a6b02d1523228ed299265a28f28240a38e50b18c09922e935b9cdede9257678e4a616bf4568b9c5ffe4d98364f9a8d46f48640
   languageName: node
   linkType: hard
 
-"@typescript-eslint/scope-manager@npm:8.76.0":
-  version: 8.76.0
-  resolution: "@typescript-eslint/scope-manager@npm:8.76.0"
+"@typescript-eslint/scope-manager@npm:8.79.0":
+  version: 8.79.0
+  resolution: "@typescript-eslint/scope-manager@npm:8.79.0"
   dependencies:
-    "@typescript-eslint/types": 8.76.0
-    "@typescript-eslint/visitor-keys": 8.76.0
-  checksum: 24dde5fb636c132adc052c2db3ec026e9196ed074d2048d2e78e18061ec3dc31238d3fadd1c1c075a5fe547d01a5ef0b29a355547ca3fc4c931c44921d09d90c
+    "@typescript-eslint/types": 8.79.0
+    "@typescript-eslint/visitor-keys": 8.79.0
+  checksum: d88ef581a7b33cf5002e6786f001f6f983790e1002f1b83e26209d90a47d71e90a2b1158d5de392e2f67507b9a236767605f86c7333ec829bfc2cf56b07248bc
   languageName: node
   linkType: hard
 
-"@typescript-eslint/tsconfig-utils@npm:8.76.0, @typescript-eslint/tsconfig-utils@npm:^8.76.0":
-  version: 8.76.0
-  resolution: "@typescript-eslint/tsconfig-utils@npm:8.76.0"
+"@typescript-eslint/tsconfig-utils@npm:8.79.0, @typescript-eslint/tsconfig-utils@npm:^8.79.0":
+  version: 8.79.0
+  resolution: "@typescript-eslint/tsconfig-utils@npm:8.79.0"
   peerDependencies:
     typescript: ">=4.8.4 <6.1.0"
-  checksum: 26f501f93fc96096d936314e92405e82773d7f6186a4e641a58940b0b04aae5c72e182d71c081ae41e4865085392406d9e08d732c61321e6b982bd88a3b70126
+  checksum: 15d2daf5f75cb2e74cf6f52dad216ffbb4825598160df04183f1623a69fbedc808e3c24f8e52fab826b6e6648d2685265abbfc488f93bf4cee148269b7d6fa23
   languageName: node
   linkType: hard
 
-"@typescript-eslint/type-utils@npm:8.76.0":
-  version: 8.76.0
-  resolution: "@typescript-eslint/type-utils@npm:8.76.0"
+"@typescript-eslint/type-utils@npm:8.79.0":
+  version: 8.79.0
+  resolution: "@typescript-eslint/type-utils@npm:8.79.0"
   dependencies:
-    "@typescript-eslint/types": 8.76.0
-    "@typescript-eslint/typescript-estree": 8.76.0
-    "@typescript-eslint/utils": 8.76.0
+    "@typescript-eslint/types": 8.79.0
+    "@typescript-eslint/typescript-estree": 8.79.0
+    "@typescript-eslint/utils": 8.79.0
     debug: ^4.4.3
     ts-api-utils: ^2.5.0
   peerDependencies:
     eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
     typescript: ">=4.8.4 <6.1.0"
-  checksum: bb987584492d70e7f5f1eb8f91858cc931b8e06796cf263252abe74508f3688bca863c26bbe0bfa1658f47ac3307b6ea315fc6f2a269b1bdb202237d39d0c433
+  checksum: d8f8a7d8af40c6cfb927d83e80e03b892139c254c26b362855e838f289e2732f7da4011a1d14fc194c46b300f55946013a44e221939db3d3b763b8a23fc8fe8c
   languageName: node
   linkType: hard
 
-"@typescript-eslint/types@npm:8.76.0, @typescript-eslint/types@npm:^8.76.0":
-  version: 8.76.0
-  resolution: "@typescript-eslint/types@npm:8.76.0"
-  checksum: 3900c6d5b596f47967caf57e26b386df76f517aab7d44db2431dedf27ba571f0f91ad0d6b8de8521b07c6ba1f0d7beeff03ebc6aa7dca987599077043b16fe6d
+"@typescript-eslint/types@npm:8.79.0, @typescript-eslint/types@npm:^8.79.0":
+  version: 8.79.0
+  resolution: "@typescript-eslint/types@npm:8.79.0"
+  checksum: d05e4082f495116c9479923c69cfb20dc286fe7c7a690d138c344f1ae09c10cb7d89832384fc135a0104a1d2acee4db138e724d7776af46b47bbc6961d231410
   languageName: node
   linkType: hard
 
-"@typescript-eslint/typescript-estree@npm:8.76.0":
-  version: 8.76.0
-  resolution: "@typescript-eslint/typescript-estree@npm:8.76.0"
+"@typescript-eslint/typescript-estree@npm:8.79.0":
+  version: 8.79.0
+  resolution: "@typescript-eslint/typescript-estree@npm:8.79.0"
   dependencies:
-    "@typescript-eslint/project-service": 8.76.0
-    "@typescript-eslint/tsconfig-utils": 8.76.0
-    "@typescript-eslint/types": 8.76.0
-    "@typescript-eslint/visitor-keys": 8.76.0
+    "@typescript-eslint/project-service": 8.79.0
+    "@typescript-eslint/tsconfig-utils": 8.79.0
+    "@typescript-eslint/types": 8.79.0
+    "@typescript-eslint/visitor-keys": 8.79.0
     debug: ^4.4.3
     minimatch: ^11.0.1
     semver: ^7.7.3
@@ -1404,39 +1415,43 @@ __metadata:
     ts-api-utils: ^2.5.0
   peerDependencies:
     "@typescript/native": "*"
-    tsrs: ">=7.1.0-beta.tsrs2"
+    tsrs: ">=7.1.0 <7.2.0"
     typescript: ">=4.8.4 <6.1.0"
   peerDependenciesMeta:
     "@typescript/native":
       optional: true
     tsrs:
       optional: true
-  checksum: e837f40626e0e9227f79e6f823d765eb8b8e455a31e14956c6fa6e3427f4ae8c5198e9f241b71a535b1e1d025f0f227c359040f7de72b83a2b83e7ce9b6d9717
+  checksum: b723bf9667f7d4c111330d025d1ad7c1a34ff7b677163ac3d713130f67f822f54c0aaa98b3a521cd9982d3522aab75adbadc0f741e420fb1bd5f57e1b04facb1
   languageName: node
   linkType: hard
 
-"@typescript-eslint/utils@npm:8.76.0":
-  version: 8.76.0
-  resolution: "@typescript-eslint/utils@npm:8.76.0"
+"@typescript-eslint/utils@npm:8.79.0":
+  version: 8.79.0
+  resolution: "@typescript-eslint/utils@npm:8.79.0"
   dependencies:
     "@eslint-community/eslint-utils": ^4.9.1
-    "@typescript-eslint/scope-manager": 8.76.0
-    "@typescript-eslint/types": 8.76.0
-    "@typescript-eslint/typescript-estree": 8.76.0
+    "@typescript-eslint/scope-manager": 8.79.0
+    "@typescript-eslint/types": 8.79.0
+    "@typescript-eslint/typescript-estree": 8.79.0
   peerDependencies:
+    "@typescript/native": "*"
     eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
     typescript: ">=4.8.4 <6.1.0"
-  checksum: b9a4fb7c8b5218a400b271e06e8d71e22e99a3ae8112051ee26d4113040b022b13b55a203738bbda92dbc6b7c26e8731a26a2a72fa5c1575df7e6fcc681fe904
+  peerDependenciesMeta:
+    "@typescript/native":
+      optional: true
+  checksum: 9a7dbda929fa2dd8207cc8b44b7eb6afede1f85e66e38f541ae221126fb07bd5091fe61cdd20fabd4a03dad1a25d9373a49169a50412e0fd206c6551d28c57c7
   languageName: node
   linkType: hard
 
-"@typescript-eslint/visitor-keys@npm:8.76.0":
-  version: 8.76.0
-  resolution: "@typescript-eslint/visitor-keys@npm:8.76.0"
+"@typescript-eslint/visitor-keys@npm:8.79.0":
+  version: 8.79.0
+  resolution: "@typescript-eslint/visitor-keys@npm:8.79.0"
   dependencies:
-    "@typescript-eslint/types": 8.76.0
+    "@typescript-eslint/types": 8.79.0
     eslint-visitor-keys: ^5.0.0
-  checksum: 39abaea703d37ad768cd03e1f7a1d5571f65dc39cdfdb73b4f3490cfa4b9658dc6cfdeb4ff1bb9da21650f785eb296c858b54ce3da89822b3529be725d33fe2e
+  checksum: 66b13661e52d2b08ca259d14999a0f452752328e18c0ea2163cf2925e9e5f960cad0fa75a001a28b22e09be9f6a6d64bf0dc894f949960c57dab4aab4eab4198
   languageName: node
   linkType: hard
 
@@ -1451,7 +1466,7 @@ __metadata:
     "@jupyterlab/application": ^4.0.0
     "@types/fscreen": ^1.0.4
     "@types/node": ^26.6.11
-    "@types/three": ^0.187.0
+    "@types/three": ^0.188.0
     eslint: ^10.16.0
     eslint-config-prettier: ^10.1.9
     eslint-plugin-prettier: ^5.5.7
@@ -1569,6 +1584,15 @@ __metadata:
   dependencies:
     balanced-match: ^4.0.2
   checksum: 2fb27579a14ba195cdfb74dd7f55382b83845185a4a5e06ad79eeeac66f48b5f2b28ffdfd1bff6467b23be9598e9af833f02d5fbd5cf9cd6e45d581d37df5b14
+  languageName: node
+  linkType: hard
+
+"brace-expansion@npm:^5.1.6":
+  version: 5.1.6
+  resolution: "brace-expansion@npm:5.1.6"
+  dependencies:
+    balanced-match: ^4.0.2
+  checksum: f9422d82137ae52f7a53b6eee170d4d844350947726300ef042092a20226521aa704e810d17e2ee9fe8ccee763b8f7fead34f33ed7f1614106e920ab45f55805
   languageName: node
   linkType: hard
 
@@ -2110,13 +2134,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"glob@npm:^15.0.3":
-  version: 15.0.5
-  resolution: "glob@npm:15.0.5"
+"glob@npm:^15.0.19":
+  version: 15.0.21
+  resolution: "glob@npm:15.0.21"
   dependencies:
-    minimatch: ^11.0.13
-    path-scurry: ^4.1.2
-  checksum: 7983786a9d8dce5ad3d1ea7da77a52bd4e42bcdfa431547927f6b2feb2a02fbf46c83a6fd48db2080b0e570ce89c7a4293fe33e96e965b79a4046ea118dd6f8f
+    minimatch: ^11.0.33
+    path-scurry: ^4.1.8
+  checksum: 72936bc75b93f6ee22ec6c8fc7e6d5c5f7a39ea89bf4328cbc6f72349850c0dfdece88fa8f7b0732ee7b55a27720e310e1dc2d5426d2b89ffa7c256a03c14f37
   languageName: node
   linkType: hard
 
@@ -2570,13 +2594,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"minimatch@npm:^11.0.1, minimatch@npm:^11.0.13":
+"minimatch@npm:^11.0.1":
   version: 11.0.13
   resolution: "minimatch@npm:11.0.13"
   dependencies:
     "@isaacs/nonrecursive-glob-match": ^1.1.0
     brace-expansion: ^5.0.12
   checksum: 254ce06890b6aa00aeeaefae088bfc257ef3b7ad61070c7f07344fdfce3297fa57ca8514b7469996cf393664a4bb0ef4215c2795ef634ebe6a7a9f82b2453eb3
+  languageName: node
+  linkType: hard
+
+"minimatch@npm:^11.0.33":
+  version: 11.0.33
+  resolution: "minimatch@npm:11.0.33"
+  dependencies:
+    "@isaacs/nonrecursive-glob-match": ^1.1.15
+    brace-expansion: ^5.1.6
+  checksum: 5ad360f011ce78cc817df83de8e9648227bce81985f4c1a28216936bcbd38a76436a190d770099c9d48229c092b65fae8d129ab1a9bd3edbd3451b91ca0981e5
   languageName: node
   linkType: hard
 
@@ -2762,10 +2796,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"path-scurry@npm:^4.1.2":
-  version: 4.1.2
-  resolution: "path-scurry@npm:4.1.2"
-  checksum: 13bcc406215b4d30d257163efdfb43d2d27931821e507389ac1a3b65fa5828226531bd0db609b74bf4a7ee09945504d7f32a53ce2fad3fb357eede4f45c2422e
+"path-scurry@npm:^4.1.8":
+  version: 4.1.8
+  resolution: "path-scurry@npm:4.1.8"
+  checksum: 02ca72a32586ec9ca6e4f6d938a75bfbb49c10207b7d9d648df1d34934f9ba16ba309e3d3181562cbdfac4d4e460ad35abe805da9b717efe4fffc1158661ba70
   languageName: node
   linkType: hard
 
@@ -3006,14 +3040,14 @@ __metadata:
   linkType: hard
 
 "rimraf@npm:^6.1.4":
-  version: 6.1.5
-  resolution: "rimraf@npm:6.1.5"
+  version: 6.1.7
+  resolution: "rimraf@npm:6.1.7"
   dependencies:
-    glob: ^15.0.3
+    glob: ^15.0.19
     package-json-from-dist: ^1.0.1
   bin:
     rimraf: dist/esm/bin.mjs
-  checksum: 4aba6663fe5691d4f228f76f35ca5cf1761007c633d3f01b42b6954db59b0fd5a47415f320831426ea2165e0f55c7a2122e9c1ee3b2bce8277a6e9da095aaa85
+  checksum: 79e170d06e722e2b2e46da211111b728171ca18160db53e67c9cfe6d76679785974f7ffae815f75840123203dea8373e1fd7d965c8576eb0776f5ff29b171afd
   languageName: node
   linkType: hard
 
@@ -3203,17 +3237,17 @@ __metadata:
   linkType: hard
 
 "typescript-eslint@npm:^8.74.0":
-  version: 8.76.0
-  resolution: "typescript-eslint@npm:8.76.0"
+  version: 8.79.0
+  resolution: "typescript-eslint@npm:8.79.0"
   dependencies:
-    "@typescript-eslint/eslint-plugin": 8.76.0
-    "@typescript-eslint/parser": 8.76.0
-    "@typescript-eslint/typescript-estree": 8.76.0
-    "@typescript-eslint/utils": 8.76.0
+    "@typescript-eslint/eslint-plugin": 8.79.0
+    "@typescript-eslint/parser": 8.79.0
+    "@typescript-eslint/typescript-estree": 8.79.0
+    "@typescript-eslint/utils": 8.79.0
   peerDependencies:
     eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
     typescript: ">=4.8.4 <6.1.0"
-  checksum: 77d43e7b88fac4b3700b6272d76a543e4d7a28dddb998e7ef854763810f1e2e8d7a6cbf4831ebca3dd9240aaf5a46e02274367c5974ff6c4c1689a66858535b5
+  checksum: bd2312b473459cc93ea578d8d0e5f0cc6ac86bd06c27d7ff62c9b4cf95100561d438285bea0480dc46c4ef397aa71ddb1636ac684d22f75001a7f757c9438308
   languageName: node
   linkType: hard
 
